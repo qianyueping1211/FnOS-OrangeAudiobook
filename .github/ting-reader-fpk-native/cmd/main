@@ -110,12 +110,20 @@ port_busy() {
     (exec 3<>"/dev/tcp/127.0.0.1/${port}") 2>/dev/null
 }
 
-# 除飞牛网关入口外，额外开放一个 TCP 端口，供 iOS 等原生客户端直连（使用听书自己的账号登录）。
-# 端口已被占用时退回只走网关，避免服务因端口冲突无法启动。
+# 默认只走飞牛网关（和 2.2.69 完全一致）。
+# 需要 iOS 等原生客户端直连时，才额外开放 TCP 端口：
+#   在 $TRIM_PKGVAR/direct-port 文件里写入端口号（如 3000），重启应用即可。
+# 端口已被占用时退回只走网关。
 configure_listener() {
-    local port="${TING_DIRECT_PORT:-3000}"
+    local port="${TING_DIRECT_PORT:-}"
+    if [ -z "$port" ] && [ -r "$TRIM_PKGVAR/direct-port" ]; then
+        port="$(tr -dc '0-9' < "$TRIM_PKGVAR/direct-port" | head -c 5 || true)"
+    fi
+    export FNNAS_GATEWAY_ONLY=1
+    if [ -z "$port" ]; then
+        return 0
+    fi
     if port_busy "$port"; then
-        export FNNAS_GATEWAY_ONLY=1
         log_msg "TCP port ${port} is already in use; gateway-only mode."
     else
         unset FNNAS_GATEWAY_ONLY
