@@ -2,58 +2,54 @@ import SwiftUI
 
 struct CoverView: View {
     let url: URL?
-    var corner: CGFloat = 12
+    var corner: CGFloat = 14
     var badge: String? = nil
     var online = false
     var ratio: CGFloat = 1
 
     var body: some View {
-        // 先定好一个正方形，图片只做填充裁剪，不再撑出自己的比例去盖住下面的文字
+        // 先定好容器宽高比，图片只做填充裁剪，不再撑出自己的比例去盖住下面的文字
         Color(.secondarySystemFill)
             .aspectRatio(ratio, contentMode: .fit)
             .overlay(
-                AsyncImage(url: url) { phase in
-                    switch phase {
-                    case .success(let img):
-                        img.resizable().scaledToFill()
-                    default:
-                        Image(systemName: "headphones")
-                            .font(.title)
-                            .foregroundColor(.secondary)
-                    }
-                }
+                CachedCoverImage(url: url)
             )
             .overlay(alignment: .bottomLeading) {
                 if let badge = badge {
                     Text(badge)
-                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                        .font(.system(size: 10, weight: .semibold).monospacedDigit())
                         .foregroundColor(.white)
-                        .padding(.horizontal, 8)
-                        .padding(.bottom, 6)
-                        .padding(.top, 18)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
                         .background(
-                            LinearGradient(colors: [.clear, Color.black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+                            Capsule()
+                                .fill(Color.black.opacity(0.58))
+                                .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 0.5))
                         )
+                        .padding(7)
                 }
             }
             .overlay(alignment: .topTrailing) {
                 if online {
                     Label("在线", systemImage: "cloud")
-                        .font(.system(size: 10, weight: .medium))
+                        .font(.system(size: 10, weight: .semibold))
                         .foregroundColor(.white)
                         .padding(.horizontal, 7)
                         .padding(.vertical, 3)
-                        .background(Capsule().fill(Color.black.opacity(0.45)))
-                        .padding(6)
+                        .background(
+                            Capsule()
+                                .fill(Color.black.opacity(0.52))
+                                .overlay(Capsule().stroke(Color.white.opacity(0.16), lineWidth: 0.5))
+                        )
+                        .padding(7)
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: corner, style: .continuous)
-                    .stroke(Color.black.opacity(0.08), lineWidth: 0.5)
+                    .stroke(Color.white.opacity(0.12), lineWidth: 0.75)
             )
-            .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
+            .shadow(color: .black.opacity(0.22), radius: 8, y: 4)
     }
 }
 
@@ -65,17 +61,18 @@ struct BookCard: View {
     let title: String
     let subtitle: String?
     let cover: URL?
-    var size: CGFloat = 130
+    var size: CGFloat = 132
     var badge: String? = nil
     var online = false
     var ratio: CGFloat = 1
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
+            // 修复竖版封面被强制压成正方形的问题：仅固定宽度，由 CoverView 按 ratio 自适应高度
             CoverView(url: cover, badge: badge, online: online, ratio: ratio)
-                .frame(width: size, height: size)
+                .frame(width: size)
             Text(title)
-                .font(.subheadline.weight(.medium))
+                .font(.subheadline.weight(.semibold))
                 .foregroundColor(.primary)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
@@ -95,11 +92,11 @@ struct BookRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            CoverView(url: coverFor(book, width: 200), corner: 8)
+            CoverView(url: coverFor(book, width: 200), corner: 10)
                 .frame(width: 56, height: 56)
             VStack(alignment: .leading, spacing: 3) {
                 Text(book.displayTitle)
-                    .font(.body)
+                    .font(.body.weight(.medium))
                     .lineLimit(2)
                 if let a = book.author, !a.isEmpty {
                     Text(a)
@@ -112,23 +109,11 @@ struct BookRow: View {
     }
 }
 
-/// 封面模糊背景：播放页、详情页顶部用
+/// 封面模糊流光背景：播放页、详情页顶部用
 struct BlurBackdrop: View {
     let url: URL?
     var body: some View {
-        ZStack {
-            Color(.systemBackground)
-            AsyncImage(url: url) { phase in
-                if let img = phase.image {
-                    img.resizable().scaledToFill()
-                }
-            }
-            .blur(radius: 50)
-            .opacity(0.55)
-            LinearGradient(colors: [.clear, Color(.systemBackground)], startPoint: .top, endPoint: .bottom)
-        }
-        .clipped()
-        .ignoresSafeArea()
+        AmbientGlowBackdrop(url: url)
     }
 }
 
@@ -140,12 +125,14 @@ enum Haptic {
 
 struct MiniPlayerBar: View {
     @ObservedObject private var player = PlayerManager.shared
+    @Environment(\.colorScheme) private var scheme
+    @State private var dragOffset: CGFloat = 0
 
     var body: some View {
         if let book = player.book {
             VStack(spacing: 0) {
-                HStack(spacing: 12) {
-                    CoverView(url: coverFor(book, width: 150), corner: 8)
+                HStack(spacing: 11) {
+                    CoverView(url: coverFor(book, width: 150), corner: 9)
                         .frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(player.chapterTitle)
@@ -156,45 +143,92 @@ struct MiniPlayerBar: View {
                             .foregroundColor(.secondary)
                             .lineLimit(1)
                     }
-                    Spacer()
+                    Spacer(minLength: 4)
                     Button {
                         Haptic.tap()
                         player.togglePlay()
                     } label: {
                         if player.isBuffering {
                             ProgressView()
+                                .tint(Theme.accent)
                         } else {
                             Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                                .font(.title2)
+                                .font(.title3)
+                                .foregroundColor(Theme.accent)
                         }
                     }
                     .buttonStyle(.plain)
-                    .frame(width: 36)
+                    .frame(width: 34, height: 34)
                     Button {
                         Haptic.tap()
                         player.next()
                     } label: {
-                        Image(systemName: "forward.fill").font(.title3)
+                        Image(systemName: "forward.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.primary)
                     }
                     .buttonStyle(.plain)
+                    .frame(width: 30, height: 34)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
+
                 GeometryReader { g in
-                    Capsule().fill(Color.orange)
-                        .frame(width: g.size.width * CGFloat(min(1, max(0, player.currentTime / max(player.duration, 1)))), height: 2)
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(scheme == .dark ? Color.white.opacity(0.14) : Color.black.opacity(0.08))
+                        Capsule()
+                            .fill(Theme.accent)
+                            .frame(width: g.size.width * CGFloat(min(1, max(0, player.currentTime / max(player.duration, 1)))))
+                    }
                 }
-                .frame(height: 2)
+                .frame(height: 2.5)
                 .padding(.horizontal, 12)
                 .padding(.bottom, 6)
             }
             .foregroundColor(.primary)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(scheme == .dark ? Color(red: 0.14, green: 0.13, blue: 0.15).opacity(0.72) : Color.clear)
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .stroke(Theme.glassStroke(scheme), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(scheme == .dark ? 0.42 : 0.14), radius: 14, y: 5)
             .padding(.horizontal, 12)
             .padding(.bottom, 4)
+            .offset(x: dragOffset * 0.25)
             .contentShape(Rectangle())
             .onTapGesture { player.showFullPlayer = true }
+            .gesture(
+                DragGesture(minimumDistance: 24)
+                    .onChanged { value in
+                        if abs(value.translation.width) > abs(value.translation.height) {
+                            dragOffset = value.translation.width
+                        }
+                    }
+                    .onEnded { value in
+                        let dx = value.translation.width
+                        let dy = value.translation.height
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                            dragOffset = 0
+                        }
+                        if dy < -40 && abs(dy) > abs(dx) {
+                            player.showFullPlayer = true
+                        } else if dx < -55 {
+                            Haptic.tap()
+                            player.next()
+                        } else if dx > 55 {
+                            Haptic.tap()
+                            player.previous()
+                        }
+                    }
+            )
         }
     }
 }

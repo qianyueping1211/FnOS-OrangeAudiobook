@@ -88,8 +88,14 @@ struct PersonalizationView: View {
         .safeAreaInset(edge: .bottom) { MiniPlayerBar() }
         .onAppear { speed = settings.playbackSpeed }
         .onChange(of: settings.playbackSpeed) { speed = $0 }
-        .onChange(of: back) { Prefs.skipBack = $0 }
-        .onChange(of: forward) { Prefs.skipForward = $0 }
+        .onChange(of: back) {
+            Prefs.skipBack = $0
+            PlayerManager.shared.refreshRemoteIntervals()
+        }
+        .onChange(of: forward) {
+            Prefs.skipForward = $0
+            PlayerManager.shared.refreshRemoteIntervals()
+        }
         .onChange(of: visual) { Prefs.playerVisual = $0 }
         .alert("保存失败", isPresented: Binding(get: { settings.saveError != nil }, set: { if !$0 { settings.saveError = nil } })) {
             Button("好", role: .cancel) {}

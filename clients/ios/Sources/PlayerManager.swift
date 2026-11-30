@@ -13,17 +13,21 @@ final class PlayerManager: ObservableObject {
     @Published var isPlaying = false
     @Published var isBuffering = false
     @Published var currentTime: Double = 0
+    @Published var bufferedTime: Double = 0
     @Published var duration: Double = 0
     @Published var rate: Float = 1.0
     @Published var sleepEnd: Date?
     @Published var sleepAtChapterEnd = false
     /// 还要播完几集后停止（0 表示没有设置）
     @Published var sleepEpisodes = 0
+    @Published var bookmarks: [BookmarkItem] = []
     @Published var errorText: String?
     @Published var showFullPlayer = false
 
     private let player = AVPlayer()
     private var loadTask: Task<Void, Never>?
+    private var preloadTask: Task<Void, Never>?
+    private var preloadedChapterId: String?
     private var sleepTask: Task<Void, Never>?
     private var statusObs: NSKeyValueObservation?
     private var controlObs: NSKeyValueObservation?
@@ -36,6 +40,16 @@ final class PlayerManager: ObservableObject {
     var chapterTitle: String {
         guard chapters.indices.contains(index) else { return "" }
         return chapters[index].displayTitle(index + 1)
+    }
+
+    var currentChapterId: String? {
+        guard chapters.indices.contains(index) else { return nil }
+        return chapters[index].id
+    }
+
+    var currentChapterBookmarks: [BookmarkItem] {
+        guard let cid = currentChapterId else { return [] }
+        return bookmarks.filter { $0.chapterId == cid }
     }
 
     private init() {
@@ -54,6 +68,10 @@ final class PlayerManager: ObservableObject {
             let typeValue = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             let optValue = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt
             Task { @MainActor in self?.handleInterruption(typeValue, optValue) }
+        }
+        NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
+            let reasonValue = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            Task { @MainActor in self?.handleRouteChange(reasonValue) }
         }
         setupRemoteCommands()
     }
@@ -97,6 +115,13 @@ final class PlayerManager: ObservableObject {
         }
     }
 
+    /// 设置页修改快退/快进秒数后立即同步到锁屏与控制中心
+    func refreshRemoteIntervals() {
+        let c = MPRemoteCommandCenter.shared()
+        c.skipForwardCommand.preferredIntervals = [NSNumber(value: Prefs.skipForward)]
+        c.skipBackwardCommand.preferredIntervals = [NSNumber(value: Prefs.skipBack)]
+    }
+
     nonisolated private static func makeArtwork(_ image: UIImage) -> MPMediaItemArtwork {
         MPMediaItemArtwork(boundsSize: image.size) { _ in image }
     }
@@ -108,12 +133,35 @@ final class PlayerManager: ObservableObject {
         if self.book?.id != book.id {
             artwork = nil
             artworkBookId = nil
+            bookmarks = []
             rate = Float(SettingsStore.shared.playbackSpeed)
             player.defaultRate = rate
         }
         self.book = book
         self.chapters = chapters
         load(index: index, start: position ?? chapters[index].progressPosition ?? 0)
+        refreshBookmarks()
+    }
+
+    func refreshBookmarks() {
+        guard let bookId = book?.id else { return }
+        Task {
+            if let p = await APIClient.shared.fetch(PageResponse<BookmarkItem>.self, "/api/bookmarks/books/\(bookId)", query: ["page_size": "100"]) {
+                if self.book?.id == bookId {
+                    self.bookmarks = p.items
+                }
+            }
+        }
+    }
+
+    func toggleCurrentBookFavorite() {
+        guard var b = book else { return }
+        let now = !(b.isFavorite ?? false)
+        b.isFavorite = now
+        book = b
+        Task {
+            _ = try? await APIClient.shared.raw(now ? "POST" : "DELETE", "/api/favorites/\(b.id)")
+        }
     }
 
     func load(index newIndex: Int, start: Double) {
@@ -122,10 +170,14 @@ final class PlayerManager: ObservableObject {
         index = newIndex
         let ch = chapters[newIndex]
         currentTime = start
+        bufferedTime = start
         duration = ch.duration ?? 0
         errorText = nil
         isBuffering = true
+        player.volume = 1.0
         loadTask?.cancel()
+        preloadTask?.cancel()
+        preloadedChapterId = nil
         loadTask = Task { @MainActor in
             if book.libraryType == "source" { await prepare(ch.id) }
             if Task.isCancelled { return }
@@ -156,22 +208,27 @@ final class PlayerManager: ObservableObject {
     func resume() {
         guard player.currentItem != nil else { return }
         try? AVAudioSession.sharedInstance().setActive(true)
+        player.volume = 1.0
         player.defaultRate = rate
         player.play()
     }
 
     func pause() {
         player.pause()
+        player.volume = 1.0
         report(position: currentTime, start: nil)
         updateNowPlaying()
     }
 
     func stop() {
         loadTask?.cancel()
+        preloadTask?.cancel()
         player.pause()
+        player.volume = 1.0
         player.replaceCurrentItem(with: nil)
         book = nil
         chapters = []
+        bookmarks = []
         isPlaying = false
         showFullPlayer = false
         cancelSleep()
@@ -220,8 +277,7 @@ final class PlayerManager: ObservableObject {
         sleepTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: UInt64(minutes) * 60 * 1_000_000_000)
             if Task.isCancelled { return }
-            pause()
-            sleepEnd = nil
+            finishSleepTimer()
         }
     }
 
@@ -241,6 +297,14 @@ final class PlayerManager: ObservableObject {
         sleepEnd = nil
         sleepAtChapterEnd = false
         sleepEpisodes = 0
+        player.volume = 1.0
+    }
+
+    private func finishSleepTimer() {
+        sleepTask?.cancel()
+        sleepTask = nil
+        sleepEnd = nil
+        pause()
     }
 
     // MARK: - Internals
@@ -255,6 +319,23 @@ final class PlayerManager: ObservableObject {
                 return
             }
             try? await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+    }
+
+    private func preloadNextIfNeeded() {
+        guard SettingsStore.shared.autoPreload,
+              let book = book,
+              index + 1 < chapters.count,
+              duration > 30,
+              (duration - currentTime) <= 45 else { return }
+        let nextChapter = chapters[index + 1]
+        guard preloadedChapterId != nextChapter.id else { return }
+        preloadedChapterId = nextChapter.id
+        preloadTask?.cancel()
+        preloadTask = Task { [weak self] in
+            if book.libraryType == "source" {
+                await self?.prepare(nextChapter.id)
+            }
         }
     }
 
@@ -316,8 +397,27 @@ final class PlayerManager: ObservableObject {
     }
 
     private func tick(_ secs: Double) {
-        guard secs.isFinite, player.currentItem != nil else { return }
+        guard secs.isFinite, let item = player.currentItem else { return }
         if pendingSeek == nil { currentTime = secs }
+
+        if let range = item.loadedTimeRanges.first?.timeRangeValue {
+            let end = range.start.seconds + range.duration.seconds
+            if end.isFinite { bufferedTime = end }
+        }
+
+        // 定时关闭：最后 5 秒音量渐弱 + 防止后台计时漂移
+        if let end = sleepEnd {
+            let remain = end.timeIntervalSinceNow
+            if remain <= 0 {
+                finishSleepTimer()
+                return
+            } else if remain <= 5 {
+                player.volume = Float(max(0.05, remain / 5.0))
+            }
+        }
+
+        preloadNextIfNeeded()
+
         if player.timeControlStatus == .playing, Date().timeIntervalSince(lastSync) > 15 {
             report(position: secs, start: nil)
             updateNowPlaying()
@@ -330,6 +430,14 @@ final class PlayerManager: ObservableObject {
             if let ov = optValue, AVAudioSession.InterruptionOptions(rawValue: ov).contains(.shouldResume) {
                 resume()
             }
+        }
+    }
+
+    private func handleRouteChange(_ reasonValue: UInt?) {
+        guard let rv = reasonValue, let reason = AVAudioSession.RouteChangeReason(rawValue: rv) else { return }
+        if reason == .oldDeviceUnavailable {
+            // 拔出耳机或蓝牙断开时立刻上报进度
+            pause()
         }
     }
 
@@ -354,8 +462,7 @@ final class PlayerManager: ObservableObject {
         guard let url = APIClient.shared.coverURL(book.coverUrl, libraryId: book.libraryId, bookId: book.id, width: 600) else { return }
         let bookId = book.id
         Task { @MainActor in
-            guard let (data, _) = try? await URLSession.shared.data(from: url),
-                  let image = UIImage(data: data) else { return }
+            guard let image = await CoverImageCache.shared.load(url: url) else { return }
             if self.book?.id == bookId {
                 self.artwork = PlayerManager.makeArtwork(image)
                 self.updateNowPlaying()

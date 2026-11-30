@@ -4,6 +4,7 @@ struct BookDetailView: View {
     let bookId: String
 
     @ObservedObject private var player = PlayerManager.shared
+    @Environment(\.colorScheme) private var scheme
     @State private var book: Book?
     @State private var chapters: [Chapter] = []
     @State private var progress: RecentItem?
@@ -13,66 +14,61 @@ struct BookDetailView: View {
     @State private var showAddList = false
     @State private var bookmarks: [BookmarkItem] = []
     @State private var tab = 0          // 0 正文 / 1 番外
+    @State private var group = 0
     @State private var ascending = true
 
+    private let groupSize = 50
     private var isCurrent: Bool { player.book?.id == bookId }
 
+    private var extraIdx: [Int] { chapters.indices.filter { chapters[$0].isExtra == 1 } }
+    private var mainIdx: [Int] { chapters.indices.filter { chapters[$0].isExtra != 1 } }
+    private var tabIdx: [Int] { (tab == 1 && !extraIdx.isEmpty) ? extraIdx : mainIdx }
+    private var groups: [[Int]] {
+        let all = tabIdx
+        return stride(from: 0, to: all.count, by: groupSize).map { Array(all[$0..<min($0 + groupSize, all.count)]) }
+    }
+    private var visibleIndices: [Int] {
+        guard groups.indices.contains(group) else { return [] }
+        let items = groups[group]
+        return ascending ? items : items.reversed()
+    }
+
+    private var targetChapterIndex: Int? {
+        if isCurrent, chapters.indices.contains(player.index) { return player.index }
+        return resumeIndex
+    }
+
     var body: some View {
-        List {
-            if let book = book {
-                Section {
-                    header(book)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                }
-                if !bookmarks.isEmpty {
-                    Section(header: Text("书签（\(bookmarks.count)）")) {
-                        ForEach(bookmarks) { bm in
-                            Button {
-                                if let i = chapters.firstIndex(where: { $0.id == bm.chapterId }) {
-                                    play(book: book, index: i, position: bm.position)
-                                }
-                            } label: {
-                                HStack(spacing: 8) {
-                                    Image(systemName: "bookmark.fill").foregroundColor(.orange)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(bm.chapterTitle ?? "章节").foregroundColor(.primary).lineLimit(1)
-                                        Text(formatTime(bm.position) + ((bm.note ?? "").isEmpty ? "" : " · " + (bm.note ?? "")))
-                                            .font(.caption)
-                                            .foregroundColor(.secondary)
-                                            .lineLimit(2)
-                                    }
-                                }
-                            }
+        ScrollViewReader { proxy in
+            ScrollView {
+                if let book = book {
+                    VStack(spacing: 16) {
+                        header(book)
+
+                        if !bookmarks.isEmpty {
+                            bookmarksCard(book)
                         }
+
+                        chaptersCard(book, proxy: proxy)
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
+                    .padding(.bottom, 24)
+                } else if loading {
+                    HStack { Spacer(); ProgressView(); Spacer() }
+                        .padding(.top, 80)
+                } else if failed {
+                    ErrorBanner(text: "加载失败，请返回重试")
+                        .padding(.top, 60)
                 }
-                Section(header: chapterHeader) {
-                    ForEach(visibleIndices, id: \.self) { i in
-                        Button {
-                            play(book: book, index: i, position: 0)
-                        } label: {
-                            chapterRow(chapters[i], i)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-            } else if loading {
-                HStack { Spacer(); ProgressView(); Spacer() }
-                    .listRowBackground(Color.clear)
-            } else if failed {
-                ErrorBanner(text: "加载失败，请返回重试")
-                    .listRowBackground(Color.clear)
             }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
-        .background(BlurBackdrop(url: book.flatMap { coverFor($0, width: 400) }))
+        .background(AmbientGlowBackdrop(url: book.flatMap { coverFor($0, width: 400) }))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let book = book {
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    HStack(spacing: 16) {
+                    HStack(spacing: 14) {
                         Button {
                             showAddList = true
                         } label: {
@@ -82,6 +78,7 @@ struct BookDetailView: View {
                             toggleFavorite(book)
                         } label: {
                             Image(systemName: (book.isFavorite ?? false) ? "heart.fill" : "heart")
+                                .foregroundColor((book.isFavorite ?? false) ? Theme.accent : .primary)
                         }
                     }
                 }
@@ -92,91 +89,245 @@ struct BookDetailView: View {
         .task { await load() }
     }
 
+    // MARK: - 方案 B 详情页头部
+
     @ViewBuilder
     private func header(_ book: Book) -> some View {
-        VStack(spacing: 12) {
-            CoverView(url: coverFor(book, width: 600), corner: 14)
-                .frame(width: 200, height: 200)
-                .shadow(color: .black.opacity(0.3), radius: 18, y: 10)
-            Text(book.displayTitle)
-                .font(.title2.bold())
-                .multilineTextAlignment(.center)
-            HStack(spacing: 14) {
-                Label(book.author?.isEmpty == false ? book.author! : "未知作者", systemImage: "person")
-                Label(book.narrator?.isEmpty == false ? book.narrator! : "未知演播", systemImage: "mic")
-                Label("\(chapters.count) 章", systemImage: "music.note.list")
+        VStack(spacing: 14) {
+            CoverView(url: coverFor(book, width: 600), corner: 18)
+                .frame(width: 184, height: 184)
+                .shadow(color: .black.opacity(scheme == .dark ? 0.52 : 0.25), radius: 22, y: 12)
+
+            VStack(spacing: 6) {
+                Text(book.displayTitle)
+                    .font(.title2.bold())
+                    .multilineTextAlignment(.center)
+                HStack(spacing: 12) {
+                    Label(book.author?.isEmpty == false ? book.author! : "未知作者", systemImage: "person")
+                    Label(book.narrator?.isEmpty == false ? book.narrator! : "未知演播", systemImage: "mic")
+                    Label("\(chapters.count) 章", systemImage: "music.note.list")
+                }
+                .font(.caption)
+                .foregroundColor(.secondary)
+                .lineLimit(1)
             }
-            .font(.footnote)
-            .foregroundColor(.secondary)
-            .lineLimit(1)
+
             if let tags = book.tags, !tags.isEmpty {
-                let list = tags.split(whereSeparator: { $0 == "," || $0 == "，" }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                let list = tags.split(whereSeparator: { $0 == "," || $0 == "，" })
+                    .map { $0.trimmingCharacters(in: .whitespaces) }
+                    .filter { !$0.isEmpty }
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
                         ForEach(list, id: \.self) { t in
-                            Text(t).font(.caption)
-                                .padding(.horizontal, 8).padding(.vertical, 3)
-                                .background(Color.orange.opacity(0.12), in: Capsule())
-                                .foregroundColor(.orange)
+                            Text(t)
+                                .font(.caption.weight(.medium))
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 4)
+                                .background(Theme.accent.opacity(0.16), in: Capsule())
+                                .foregroundColor(Theme.accent)
                         }
                     }
                 }
             }
-            Button {
-                mainAction(book)
-            } label: {
-                HStack {
-                    Image(systemName: isCurrent && player.isPlaying ? "pause.fill" : "play.fill")
-                    Text(mainButtonTitle)
+
+            // 双操作栏：主播放按钮 + 加入书单毛玻璃按钮
+            HStack(spacing: 10) {
+                Button {
+                    Haptic.strong()
+                    mainAction(book)
+                } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: isCurrent && player.isPlaying ? "pause.fill" : "play.fill")
+                        Text(mainButtonTitle)
+                            .lineLimit(1)
+                    }
+                    .font(.subheadline.weight(.bold))
+                    .foregroundColor(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 14)
+                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .shadow(color: Theme.accent.opacity(0.32), radius: 12, y: 5)
                 }
-                .font(.headline)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
+                .buttonStyle(.plain)
+                .disabled(chapters.isEmpty)
+
+                Button {
+                    Haptic.tap()
+                    showAddList = true
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "text.badge.plus")
+                        Text("书单")
+                    }
+                    .font(.subheadline.weight(.medium))
+                    .foregroundColor(.primary)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 14)
+                    .glassSurface(cornerRadius: 14)
+                }
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.large)
-            .clipShape(Capsule())
-            .disabled(chapters.isEmpty)
 
             if let d = book.description, !d.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     Text(d)
                         .font(.subheadline)
                         .foregroundColor(.secondary)
-                        .lineLimit(expanded ? nil : 4)
-                    Button(expanded ? "收起" : "更多") { expanded.toggle() }
-                        .font(.subheadline)
+                        .lineLimit(expanded ? nil : 3)
+                    Button {
+                        withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() }
+                    } label: {
+                        Text(expanded ? "收起简介" : "展开全部 ›")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(Theme.accent)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
+                .glassSurface(cornerRadius: 16)
             }
         }
     }
 
-    private var extraIdx: [Int] { chapters.indices.filter { chapters[$0].isExtra == 1 } }
-    private var mainIdx: [Int] { chapters.indices.filter { chapters[$0].isExtra != 1 } }
-    private var visibleIndices: [Int] {
-        let base = (tab == 1 && !extraIdx.isEmpty) ? extraIdx : mainIdx
-        return ascending ? base : base.reversed()
+    // MARK: - 书签卡片
+
+    private func bookmarksCard(_ book: Book) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("书签（\(bookmarks.count)）")
+                .font(.subheadline.weight(.bold))
+            ForEach(bookmarks) { bm in
+                Button {
+                    if let i = chapters.firstIndex(where: { $0.id == bm.chapterId }) {
+                        play(book: book, index: i, position: bm.position)
+                    }
+                } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: "bookmark.fill")
+                            .foregroundColor(Theme.accent)
+                            .font(.subheadline)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(bm.chapterTitle ?? "章节")
+                                .font(.subheadline.weight(.medium))
+                                .foregroundColor(.primary)
+                                .lineLimit(1)
+                            Text(formatTime(bm.position) + ((bm.note ?? "").isEmpty ? "" : " · " + (bm.note ?? "")))
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                                .lineLimit(2)
+                        }
+                        Spacer()
+                        Image(systemName: "play.circle")
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.vertical, 4)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(14)
+        .glassSurface(cornerRadius: 18)
     }
 
-    private var chapterHeader: some View {
-        HStack {
-            if extraIdx.isEmpty {
-                Text("章节列表（\(chapters.count)）")
-            } else {
-                Picker("", selection: $tab) {
-                    Text("正文（\(mainIdx.count)）").tag(0)
-                    Text("番外（\(extraIdx.count)）").tag(1)
+    // MARK: - 章节列表（支持 50 章分组 + 定位当前章）
+
+    private func chaptersCard(_ book: Book, proxy: ScrollViewProxy) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                if extraIdx.isEmpty {
+                    Text("章节列表（\(chapters.count)）")
+                        .font(.subheadline.weight(.bold))
+                } else {
+                    Picker("", selection: $tab) {
+                        Text("正文（\(mainIdx.count)）").tag(0)
+                        Text("番外（\(extraIdx.count)）").tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    .frame(maxWidth: 200)
+                    .onChange(of: tab) { _ in group = 0 }
                 }
-                .pickerStyle(.segmented)
+
+                Spacer(minLength: 4)
+
+                if let target = targetChapterIndex {
+                    Button {
+                        Haptic.tap()
+                        locateChapter(target, proxy: proxy)
+                    } label: {
+                        Label("定位当前", systemImage: "scope")
+                            .font(.caption.weight(.semibold))
+                            .foregroundColor(Theme.accent)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Theme.accent.opacity(0.16), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                Button {
+                    Haptic.tap()
+                    ascending.toggle()
+                } label: {
+                    Image(systemName: ascending ? "arrow.down" : "arrow.up")
+                        .font(.caption.weight(.semibold))
+                        .foregroundColor(.secondary)
+                        .padding(7)
+                        .background(Theme.glassFill(scheme), in: Circle())
+                }
+                .buttonStyle(.plain)
             }
-            Spacer(minLength: 8)
-            Button {
-                ascending.toggle()
-            } label: {
-                Image(systemName: ascending ? "arrow.down" : "arrow.up")
+
+            if groups.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(groups.indices, id: \.self) { gi in
+                            let act = (group == gi)
+                            Button {
+                                Haptic.tap()
+                                group = gi
+                            } label: {
+                                Text("\(gi * groupSize + 1)-\(gi * groupSize + groups[gi].count)")
+                                    .font(.caption.weight(.semibold).monospacedDigit())
+                                    .foregroundColor(act ? .white : .secondary)
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 5)
+                                    .background(Theme.chipFill(scheme, active: act), in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
             }
-            .textCase(nil)
+
+            LazyVStack(spacing: 6) {
+                ForEach(visibleIndices, id: \.self) { i in
+                    Button {
+                        Haptic.tap()
+                        play(book: book, index: i, position: 0)
+                    } label: {
+                        chapterRow(chapters[i], i)
+                    }
+                    .buttonStyle(.plain)
+                    .id(i)
+                }
+            }
+        }
+        .padding(14)
+        .glassSurface(cornerRadius: 18)
+    }
+
+    private func locateChapter(_ idx: Int, proxy: ScrollViewProxy) {
+        if extraIdx.contains(idx) {
+            tab = 1
+        } else {
+            tab = 0
+        }
+        if let gi = groups.firstIndex(where: { $0.contains(idx) }) {
+            group = gi
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
+            withAnimation(.easeInOut(duration: 0.35)) {
+                proxy.scrollTo(idx, anchor: .center)
+            }
         }
     }
 
@@ -188,9 +339,9 @@ struct BookDetailView: View {
     private var mainButtonTitle: String {
         if isCurrent {
             let t = player.chapters.indices.contains(player.index) ? player.chapters[player.index].displayTitle(player.index + 1) : ""
-            return player.isPlaying ? "正在播放：\(t)" : "继续播放：\(t)"
+            return player.isPlaying ? "正在播放 · \(t)" : "继续播放 · \(t)"
         }
-        if let i = resumeIndex { return "继续播放：" + chapters[i].displayTitle(i + 1) }
+        if let i = resumeIndex { return "继续播放 · " + chapters[i].displayTitle(i + 1) }
         return "立即播放"
     }
 
@@ -200,8 +351,8 @@ struct BookDetailView: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(ch.displayTitle(i + 1))
-                    .font(.body)
-                    .foregroundColor(playingNow ? .orange : .primary)
+                    .font(.subheadline.weight(playingNow ? .bold : .regular))
+                    .foregroundColor(playingNow ? Theme.accent : .primary)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
                 HStack(spacing: 8) {
@@ -209,18 +360,27 @@ struct BookDetailView: View {
                         Text(formatTime(d))
                     }
                     if let p = ch.progressPosition, p > 5, let d = ch.duration, d > 0 {
-                        Text("已听 \(min(100, Int(p / d * 100)))%")
+                        let pct = min(100, Int(p / d * 100))
+                        Text(pct >= 95 ? "已听完" : "已听 \(pct)%")
+                            .foregroundColor(pct >= 95 ? .green : Theme.accent)
                     }
                 }
-                .font(.caption)
+                .font(.caption.monospacedDigit())
                 .foregroundColor(.secondary)
             }
             Spacer()
             if playingNow {
-                Image(systemName: player.isPlaying ? "speaker.wave.2.fill" : "speaker.fill")
-                    .foregroundColor(.orange)
+                Image(systemName: player.isPlaying ? "waveform" : "speaker.wave.2.fill")
+                    .font(.subheadline)
+                    .foregroundColor(Theme.accent)
             }
         }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 10)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(playingNow ? Theme.accent.opacity(0.16) : Color.clear)
+        )
         .contentShape(Rectangle())
     }
 
@@ -275,5 +435,9 @@ struct BookDetailView: View {
         progress = pp
         failed = (bb == nil)
         loading = false
+        // 自动切到当前进度所在分组
+        if let target = targetChapterIndex, let gi = groups.firstIndex(where: { $0.contains(target) }) {
+            group = gi
+        }
     }
 }

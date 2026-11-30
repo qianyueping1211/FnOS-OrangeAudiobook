@@ -7,6 +7,7 @@ final class TabRouter: ObservableObject {
 struct HomeView: View {
     @EnvironmentObject private var router: TabRouter
     @EnvironmentObject private var settings: SettingsStore
+    @Environment(\.colorScheme) private var scheme
 
     // 每一块数据独立加载、独立显示；打开时先用上次缓存的内容，不再等全部请求完成
     @State private var allRecent: [RecentItem] = []
@@ -18,6 +19,7 @@ struct HomeView: View {
     @State private var playlistCount: Int?
     @State private var playlists: [Playlist] = []
     @State private var series: [Series] = []
+    @State private var libs: [LibraryInfo] = []
     @State private var failed = false
     @State private var query = ""
     @State private var starting = false
@@ -25,6 +27,7 @@ struct HomeView: View {
     private var latest: [Book] { allLatest.filter { $0.libraryType != "source" && !settings.hidden($0) } }
     private var favorites: [Book] { allFavorites.filter { !settings.hidden($0) } }
     private var recent: [RecentItem] { allRecent.filter { !settings.hidden($0) } }
+    private var visibleLibs: [LibraryInfo] { libs.filter { $0.libraryType != "source" } }
 
     private var searching: Bool {
         !query.trimmingCharacters(in: .whitespaces).isEmpty
@@ -35,19 +38,29 @@ struct HomeView: View {
             if searching {
                 SearchResultsView(query: query.trimmingCharacters(in: .whitespaces))
             } else {
-                VStack(alignment: .leading, spacing: 24) {
+                VStack(alignment: .leading, spacing: 22) {
                     if failed && latest.isEmpty && shelfCount == nil {
                         ErrorBanner(text: "无法加载内容，请检查网络后下拉刷新")
                     }
+
+                    if !visibleLibs.isEmpty {
+                        libraryChips
+                    }
+
                     if settings.homeLayout.showHero, let first = recent.first {
                         hero(first)
                     }
-                    if settings.homeLayout.showStats { tiles }
+
                     if settings.homeLayout.showRecommended, !recommended.isEmpty {
                         section("为你推荐", more: .shelf) {
                             ForEach(recommended) { b in bookLink(b) }
                         }
                     }
+
+                    if settings.homeLayout.showStats {
+                        quickEntryStrip
+                    }
+
                     if settings.homeLayout.showRecentlyAdded {
                         if !latest.isEmpty {
                             section("最近上新", more: .shelf) {
@@ -57,24 +70,27 @@ struct HomeView: View {
                             HStack { Spacer(); ProgressView(); Spacer() }
                         }
                     }
+
                     if settings.homeLayout.showRecent, !recent.isEmpty {
                         section("最近收听", more: .history) {
-                            ForEach(recent.prefix(4).map { $0 }) { item in
+                            ForEach(recent.prefix(6).map { $0 }) { item in
                                 NavigationLink(value: BookRoute(id: item.bookId)) {
                                     BookCard(
                                         title: item.bookTitle ?? "未命名",
                                         subtitle: item.chapterTitle,
-                                        cover: APIClient.shared.coverURL(item.coverUrl, libraryId: item.libraryId, bookId: item.bookId, width: 300)
+                                        cover: APIClient.shared.coverURL(item.coverUrl, libraryId: item.libraryId, bookId: item.bookId, width: 300),
+                                        size: 128
                                     )
                                 }
                                 .buttonStyle(.plain)
                             }
                         }
                     }
+
                     if settings.homeLayout.showCollections, !playlists.isEmpty || !series.isEmpty {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Text("书单与系列").font(.title2.bold())
+                                Text("书单与系列").font(.title3.bold())
                                 Spacer()
                                 moreButton(.playlists)
                             }
@@ -92,15 +108,17 @@ struct HomeView: View {
                         }
                         .buttonStyle(.plain)
                     }
+
                     if shelfCount == 0 {
                         ErrorBanner(text: "还没有书籍")
                     }
                 }
-                .padding(.vertical, 8)
+                .padding(.top, 6)
+                .padding(.bottom, 20)
             }
         }
-        .background(Color(.systemGroupedBackground).ignoresSafeArea())
-        .navigationTitle("首页")
+        .background(homeBackdrop)
+        .navigationTitle("现在收听")
         .navigationDestination(for: BookRoute.self) { BookDetailView(bookId: $0.id) }
         .navigationDestination(for: PlaylistRoute.self) { PlaylistDetailView(playlistId: $0.id) {} }
         .navigationDestination(for: SeriesRoute.self) { SeriesDetailView(seriesId: $0.id) }
@@ -110,104 +128,221 @@ struct HomeView: View {
         .task { await load() }
     }
 
-    // MARK: - 组件
+    // MARK: - 方案 B 沉浸式组件
 
-    private func hero(_ item: RecentItem) -> some View {
-        HStack(spacing: 14) {
-            VStack(alignment: .leading, spacing: 8) {
-                Label("继续收听", systemImage: "headphones")
-                    .font(.footnote.weight(.semibold))
-                    .foregroundColor(.orange)
-                Text(item.bookTitle ?? "未命名")
-                    .font(.title3.bold())
-                    .lineLimit(2)
-                if let c = item.chapterTitle, !c.isEmpty {
-                    Text(c).font(.footnote).foregroundColor(.secondary).lineLimit(1)
+    private var homeBackdrop: some View {
+        ZStack(alignment: .topLeading) {
+            Theme.canvas(scheme)
+            if scheme == .dark {
+                RadialGradient(
+                    colors: [Theme.accent.opacity(0.24), Color.clear],
+                    center: .topLeading,
+                    startRadius: 10,
+                    endRadius: 340
+                )
+            }
+        }
+        .ignoresSafeArea()
+    }
+
+    private var libraryChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                chipButton(title: "全部书库", active: settings.libraryId == nil) {
+                    settings.setLibrary(nil)
+                    router.selection = 1
                 }
-                Button {
-                    resume(item)
-                } label: {
-                    if starting {
-                        ProgressView()
-                    } else {
-                        Label("继续播放", systemImage: "play.fill").font(.subheadline.weight(.semibold))
+                ForEach(visibleLibs) { lib in
+                    chipButton(title: lib.name, active: settings.libraryId == lib.id) {
+                        settings.setLibrary(lib.id)
+                        router.selection = 1
                     }
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(starting)
             }
-            Spacer(minLength: 0)
+            .padding(.horizontal, 16)
+        }
+    }
+
+    private func chipButton(title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptic.tap()
+            action()
+        } label: {
+            Text(title)
+                .font(.caption.weight(active ? .bold : .medium))
+                .foregroundColor(active ? .white : .secondary)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 7)
+                .background(
+                    Capsule()
+                        .fill(Theme.chipFill(scheme, active: active))
+                )
+                .overlay(
+                    Capsule()
+                        .stroke(active ? Color.clear : Theme.glassStroke(scheme), lineWidth: 1)
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func hero(_ item: RecentItem) -> some View {
+        let ratio = min(1, max(0, (item.position ?? 0) / max(item.duration ?? 1, 1)))
+        let remain = max(0, (item.duration ?? 0) - (item.position ?? 0))
+
+        return HStack(spacing: 14) {
             NavigationLink(value: BookRoute(id: item.bookId)) {
                 CoverView(
                     url: APIClient.shared.coverURL(item.coverUrl, libraryId: item.libraryId, bookId: item.bookId, width: 400),
                     corner: 14
                 )
-                .frame(width: 112, height: 112)
+                .frame(width: 96, height: 96)
             }
             .buttonStyle(.plain)
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 6) {
+                    Image(systemName: "waveform")
+                        .font(.caption2.weight(.bold))
+                    Text(remain > 60 ? "继续收听 · 剩 \(Int(remain / 60)) 分钟" : "继续收听")
+                        .font(.caption.weight(.bold))
+                }
+                .foregroundColor(Theme.accent)
+
+                Text(item.bookTitle ?? "未命名")
+                    .font(.headline.weight(.bold))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+
+                if let c = item.chapterTitle, !c.isEmpty {
+                    Text(c)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+
+                // 章节收听进度条
+                GeometryReader { g in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(scheme == .dark ? Color.white.opacity(0.16) : Color.black.opacity(0.08))
+                        Capsule()
+                            .fill(Theme.accent)
+                            .frame(width: g.size.width * CGFloat(ratio))
+                    }
+                }
+                .frame(height: 4)
+                .padding(.top, 2)
+            }
+
+            Button {
+                Haptic.strong()
+                resume(item)
+            } label: {
+                ZStack {
+                    Circle()
+                        .fill(Theme.accent)
+                        .frame(width: 42, height: 42)
+                        .shadow(color: Theme.accent.opacity(0.35), radius: 10, y: 4)
+                    if starting {
+                        ProgressView().tint(.white)
+                    } else {
+                        Image(systemName: "play.fill")
+                            .font(.subheadline.weight(.bold))
+                            .foregroundColor(.white)
+                            .offset(x: 1)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .disabled(starting)
         }
-        .padding(16)
-        .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+        .padding(14)
+        .background(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: scheme == .dark
+                            ? [Color(red: 0.30, green: 0.14, blue: 0.08).opacity(0.86), Color(red: 0.13, green: 0.11, blue: 0.15).opacity(0.92)]
+                            : [Color.orange.opacity(0.12), Color(.secondarySystemGroupedBackground)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .stroke(Theme.glassStroke(scheme), lineWidth: 1)
+        )
         .padding(.horizontal, 16)
     }
 
-    private var tiles: some View {
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-            Button { router.selection = 1 } label: {
-                tile("books.vertical.fill", "书架", count(shelfCount))
-            }
+    private var quickEntryStrip: some View {
+        HStack(spacing: 10) {
             NavigationLink { FavoritesView() } label: {
-                tile("heart.fill", "我的收藏", count(favCount))
+                quickPill("heart.fill", "收藏", favCount.map { "\($0) 本" } ?? "…")
             }
             NavigationLink { HistoryView() } label: {
-                tile("clock.arrow.circlepath", "最近收听", recentReady ? "\(recent.count) 项" : "加载中")
+                quickPill("clock.arrow.circlepath", "历史", recentReady ? "\(recent.count) 项" : "…")
             }
             Button { router.selection = 2 } label: {
-                tile("music.note.list", "书单", count(playlistCount))
+                quickPill("music.note.list", "书单", playlistCount.map { "\($0) 个" } ?? "…")
             }
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 16)
     }
 
+    private func quickPill(_ icon: String, _ title: String, _ sub: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(Theme.accent)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(.primary)
+                Text(sub)
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 12)
+        .glassSurface(cornerRadius: 16)
+    }
+
     private var recommended: [Book] {
         var seen = Set<String>()
-        return (favorites + latest).filter { seen.insert($0.id).inserted }.prefix(6).map { $0 }
+        return (favorites + latest).filter { seen.insert($0.id).inserted }.prefix(8).map { $0 }
     }
 
     private func collectionRow(_ icon: String, _ title: String, _ sub: String) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: icon).font(.title3).foregroundColor(.orange).frame(width: 30)
+            Image(systemName: icon)
+                .font(.title3)
+                .foregroundColor(Theme.accent)
+                .frame(width: 30)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundColor(.primary).lineLimit(1)
-                if !sub.isEmpty { Text(sub).font(.caption).foregroundColor(.secondary).lineLimit(1) }
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+                if !sub.isEmpty {
+                    Text(sub)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
             }
             Spacer()
-            Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
+            Image(systemName: "chevron.right")
+                .font(.caption)
+                .foregroundColor(.secondary)
         }
         .padding(14)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
+        .glassSurface(cornerRadius: 16)
         .padding(.horizontal, 16)
-    }
-
-    private func count(_ n: Int?) -> String {
-        n.map { "\($0) 项" } ?? "加载中"
-    }
-
-    private func tile(_ icon: String, _ title: String, _ sub: String) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: icon)
-                .font(.title2)
-                .foregroundColor(.orange)
-                .frame(width: 34)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.subheadline.weight(.semibold)).foregroundColor(.primary)
-                Text(sub).font(.caption).foregroundColor(.secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
     }
 
     private func bookLink(_ b: Book) -> some View {
@@ -215,7 +350,8 @@ struct HomeView: View {
             BookCard(
                 title: b.displayTitle,
                 subtitle: b.author,
-                cover: coverFor(b, width: 300),
+                cover: coverFor(b, width: 320),
+                size: 132,
                 badge: settings.progressEnabled ? b.progressBadge : nil,
                 online: b.libraryType == "source",
                 ratio: settings.coverRatio
@@ -239,14 +375,18 @@ struct HomeView: View {
     }
 
     private var moreLabel: some View {
-        HStack(spacing: 2) { Text("更多"); Image(systemName: "chevron.right").font(.caption2) }
-            .font(.subheadline).foregroundColor(.orange)
+        HStack(spacing: 2) {
+            Text("查看全部")
+            Image(systemName: "chevron.right").font(.caption2)
+        }
+        .font(.subheadline.weight(.medium))
+        .foregroundColor(Theme.accent)
     }
 
     private func section<Content: View>(_ title: String, more: MoreTarget, @ViewBuilder content: () -> Content) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(title).font(.title2.bold())
+                Text(title).font(.title3.bold())
                 Spacer()
                 moreButton(more)
             }
@@ -290,7 +430,8 @@ struct HomeView: View {
             playlists = p
         }
         async let e: Bool = api.loadCached([Series].self, "/api/v1/series") { series = $0 }
-        let (ra, rb, _, _, _) = await (a, b, c, d, e)
+        async let f: Bool = api.loadCached([LibraryInfo].self, "/api/libraries") { libs = $0 }
+        let (ra, rb, _, _, _, _) = await (a, b, c, d, e, f)
         failed = !ra
         if rb { recentReady = true }
     }

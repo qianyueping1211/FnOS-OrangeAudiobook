@@ -13,8 +13,8 @@ targets:
       path: Config/Info.plist
       properties:
         CFBundleDisplayName: 橙子听书
-        CFBundleShortVersionString: "1.2.6"
-        CFBundleVersion: "9"
+        CFBundleShortVersionString: "1.2.7"
+        CFBundleVersion: "10"
         UILaunchScreen: {}
         UIBackgroundModes:
           - audio
@@ -31,8 +31,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.orange.audiobook
         PRODUCT_NAME: OrangeAudiobook
-        MARKETING_VERSION: "1.2.6"
-        CURRENT_PROJECT_VERSION: "9"
+        MARKETING_VERSION: "1.2.7"
+        CURRENT_PROJECT_VERSION: "10"
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
         DEVELOPMENT_TEAM: ""

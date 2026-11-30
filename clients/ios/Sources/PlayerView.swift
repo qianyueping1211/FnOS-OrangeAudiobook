@@ -14,134 +14,299 @@ struct PlayerView: View {
     private let rates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
     private let groupSize = 50
 
+    private var sleepActive: Bool {
+        player.sleepEnd != nil || player.sleepAtChapterEnd || player.sleepEpisodes > 0
+    }
+
     var body: some View {
         content
-            .background(BlurBackdrop(url: player.book.flatMap { coverFor($0, width: 400) }))
+            .background(
+                AmbientGlowBackdrop(
+                    url: player.book.flatMap { coverFor($0, width: 400) },
+                    alwaysImmersiveDark: true
+                )
+            )
+            .preferredColorScheme(.dark)
     }
 
     private var content: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 18) {
             Capsule()
-                .fill(Color.secondary.opacity(0.4))
+                .fill(Color.white.opacity(0.32))
                 .frame(width: 40, height: 5)
-                .padding(.top, 8)
+                .padding(.top, 10)
 
-            Spacer().frame(height: 8)
+            // 顶部工具栏：大封面 / 黑胶切换 + 书名 + AirPlay
+            HStack {
+                HStack(spacing: 2) {
+                    modeToggleChip("大封面", selected: visual != "vinyl") {
+                        Haptic.tap()
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { visual = "classic" }
+                    }
+                    modeToggleChip("黑胶", selected: visual == "vinyl") {
+                        Haptic.tap()
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { visual = "vinyl" }
+                    }
+                }
+                .padding(3)
+                .background(Color.white.opacity(0.10), in: Capsule())
 
+                Spacer(minLength: 8)
+
+                if let book = player.book {
+                    Text(book.displayTitle)
+                        .font(.caption.weight(.medium))
+                        .foregroundColor(.white.opacity(0.68))
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 8)
+
+                AirPlayRouteButton(tint: .white)
+                    .frame(width: 30, height: 30)
+            }
+            .padding(.horizontal, 24)
+
+            Spacer(minLength: 4)
+
+            // 居中超大封面 / 120Hz 黑胶唱片
             if let book = player.book {
                 if visual == "vinyl" {
                     VinylCover(url: coverFor(book, width: 800), playing: player.isPlaying, size: 280)
-                        .frame(height: 300)
+                        .frame(height: 306)
                 } else {
-                    CoverView(url: coverFor(book, width: 800), corner: 16)
-                        .frame(maxWidth: 320, maxHeight: 320)
-                        .shadow(color: .black.opacity(0.25), radius: 18, y: 10)
-                        .scaleEffect(player.isPlaying ? 1.0 : 0.9)
-                        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: player.isPlaying)
-                        .padding(.horizontal, 32)
+                    CoverView(url: coverFor(book, width: 800), corner: 22)
+                        .frame(maxWidth: 312, maxHeight: 312)
+                        .shadow(color: Theme.accent.opacity(0.28), radius: 32, y: 18)
+                        .shadow(color: .black.opacity(0.5), radius: 22, y: 14)
+                        .scaleEffect(player.isPlaying ? 1.0 : 0.90)
+                        .animation(.spring(response: 0.42, dampingFraction: 0.78), value: player.isPlaying)
+                        .padding(.horizontal, 28)
                 }
-
-                VStack(spacing: 4) {
-                    Text(player.chapterTitle)
-                        .font(.title2.bold())
-                        .lineLimit(2)
-                        .multilineTextAlignment(.center)
-                    Text(book.displayTitle)
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 24)
             }
 
-            Spacer(minLength: 0)
+            Spacer(minLength: 4)
 
-            if let e = player.errorText {
-                Text(e).font(.footnote).foregroundColor(.red)
-            }
-
-            VStack(spacing: 4) {
-                Slider(
-                    value: Binding(
-                        get: { scrub ?? player.currentTime },
-                        set: { scrub = $0 }
-                    ),
-                    in: 0...max(player.duration, 1)
-                ) { editing in
-                    if !editing, let v = scrub {
-                        player.seek(to: v)
-                        scrub = nil
+            // Apple Music 风格：左对齐标题 + 右侧毛玻璃收藏 / 书签快捷按钮
+            if let book = player.book {
+                HStack(alignment: .center, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(player.chapterTitle)
+                            .font(.title3.bold())
+                            .foregroundColor(.white)
+                            .lineLimit(2)
+                        Text(subtitleText(book))
+                            .font(.subheadline)
+                            .foregroundColor(.white.opacity(0.62))
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 4)
+                    HStack(spacing: 10) {
+                        glassIconButton(
+                            systemName: (book.isFavorite ?? false) ? "heart.fill" : "heart",
+                            tint: (book.isFavorite ?? false) ? Theme.accent : .white
+                        ) {
+                            Haptic.tap()
+                            player.toggleCurrentBookFavorite()
+                        }
+                        glassIconButton(
+                            systemName: player.currentChapterBookmarks.isEmpty ? "bookmark" : "bookmark.fill",
+                            tint: player.currentChapterBookmarks.isEmpty ? .white : Theme.accent
+                        ) {
+                            Haptic.tap()
+                            showBookmarks = true
+                        }
                     }
                 }
+                .padding(.horizontal, 26)
+            }
+
+            if let e = player.errorText {
+                Text(e)
+                    .font(.footnote)
+                    .foregroundColor(.red)
+                    .padding(.horizontal, 26)
+            }
+
+            // 沉浸式听书进度条（含缓冲轨 + 本章书签刻度）
+            VStack(spacing: 6) {
+                AudiobookScrubber(
+                    currentTime: player.currentTime,
+                    bufferedTime: player.bufferedTime,
+                    duration: player.duration,
+                    bookmarkPositions: player.currentChapterBookmarks.map(\.position),
+                    scrubValue: $scrub
+                ) { target in
+                    player.seek(to: target)
+                }
+
                 HStack {
                     Text(formatTime(scrub ?? player.currentTime))
+                    Spacer()
+                    Text(statusBadgeText)
+                        .font(.caption2.weight(.medium))
+                        .foregroundColor(.white.opacity(0.72))
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3)
+                        .background(Color.white.opacity(0.10), in: Capsule())
                     Spacer()
                     Text("-" + formatTime(max(0, player.duration - (scrub ?? player.currentTime))))
                 }
                 .font(.caption.monospacedDigit())
-                .foregroundColor(.secondary)
+                .foregroundColor(.white.opacity(0.62))
             }
-            .padding(.horizontal, 28)
+            .padding(.horizontal, 26)
 
-            HStack(spacing: 30) {
+            // 极简高对比白色主播放控制区
+            HStack(spacing: 28) {
                 Button { Haptic.tap(); player.previous() } label: {
-                    Image(systemName: "backward.fill").font(.title2)
+                    Image(systemName: "backward.end.fill").font(.title3)
                 }
                 Button { Haptic.tap(); player.skip(-Double(Prefs.skipBack)) } label: {
                     Image(systemName: "gobackward.\(Prefs.skipBack)").font(.title)
                 }
                 Button { Haptic.strong(); player.togglePlay() } label: {
-                    if player.isBuffering {
-                        ProgressView().scaleEffect(1.6).frame(width: 64, height: 64)
-                    } else {
-                        Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.system(size: 72))
-                            .foregroundColor(.orange)
+                    ZStack {
+                        Circle()
+                            .fill(Color.white)
+                            .frame(width: 72, height: 72)
+                            .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+                        if player.isBuffering {
+                            ProgressView()
+                                .tint(Theme.darkCanvas)
+                                .scaleEffect(1.2)
+                        } else {
+                            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.system(size: 28, weight: .bold))
+                                .foregroundColor(Theme.darkCanvas)
+                                .offset(x: player.isPlaying ? 0 : 2)
+                        }
                     }
                 }
                 Button { Haptic.tap(); player.skip(Double(Prefs.skipForward)) } label: {
                     Image(systemName: "goforward.\(Prefs.skipForward)").font(.title)
                 }
                 Button { Haptic.tap(); player.next() } label: {
-                    Image(systemName: "forward.fill").font(.title2)
+                    Image(systemName: "forward.end.fill").font(.title3)
                 }
             }
-            .foregroundColor(.primary)
+            .foregroundColor(.white)
+            .padding(.vertical, 4)
 
-            HStack {
+            // 底部毛玻璃工具坞
+            HStack(spacing: 0) {
                 Menu {
                     ForEach(rates, id: \.self) { r in
-                        Button(rateLabel(r)) { player.setRate(r) }
+                        Button {
+                            Haptic.tap()
+                            player.setRate(r)
+                        } label: {
+                            if abs(player.rate - r) < 0.01 {
+                                Label(rateLabel(r), systemImage: "checkmark")
+                            } else {
+                                Text(rateLabel(r))
+                            }
+                        }
                     }
                 } label: {
-                    Label(rateLabel(player.rate), systemImage: "speedometer")
+                    dockItem(icon: "speedometer", title: rateLabel(player.rate), active: abs(player.rate - 1.0) > 0.01)
                 }
-                Spacer()
-                Button { showSleep = true } label: {
-                    Label(sleepLabel, systemImage: "moon.zzz")
-                }
-                Spacer()
+                .frame(maxWidth: .infinity)
+
                 Button {
+                    Haptic.tap()
+                    showSleep = true
+                } label: {
+                    dockItem(icon: "moon.zzz", title: sleepLabel, active: sleepActive)
+                }
+                .frame(maxWidth: .infinity)
+
+                Button {
+                    Haptic.tap()
                     showBookmarks = true
                 } label: {
-                    Label("书签", systemImage: "bookmark")
+                    let count = player.bookmarks.count
+                    dockItem(icon: "bookmark", title: count > 0 ? "书签 \(count)" : "书签", active: false)
                 }
-                Spacer()
+                .frame(maxWidth: .infinity)
+
                 Button {
+                    Haptic.tap()
                     showChapters = true
                 } label: {
-                    Label("章节", systemImage: "list.bullet")
+                    dockItem(icon: "list.bullet", title: "章节", active: false)
                 }
+                .frame(maxWidth: .infinity)
             }
-            .font(.subheadline)
-            .padding(.horizontal, 28)
-            .padding(.bottom, 12)
+            .padding(.vertical, 11)
+            .background(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .fill(Color.white.opacity(0.08))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 22, style: .continuous)
+                            .stroke(Color.white.opacity(0.12), lineWidth: 1)
+                    )
+            )
+            .padding(.horizontal, 24)
+            .padding(.bottom, 10)
         }
         .sheet(isPresented: $showChapters) { chapterSheet }
         .sheet(isPresented: $showSleep) { SleepSheet().presentationDetents([.height(520)]) }
         .sheet(isPresented: $showBookmarks) {
             if let id = player.book?.id { BookmarkManagerSheet(bookId: id).presentationDetents([.medium, .large]) }
         }
+    }
+
+    private func modeToggleChip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption2.weight(selected ? .bold : .regular))
+                .foregroundColor(selected ? .white : .white.opacity(0.58))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(selected ? Color.white.opacity(0.18) : Color.clear, in: Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func glassIconButton(systemName: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: systemName)
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(tint)
+                .frame(width: 36, height: 36)
+                .background(Color.white.opacity(0.11), in: Circle())
+                .overlay(Circle().stroke(Color.white.opacity(0.15), lineWidth: 0.75))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func dockItem(icon: String, title: String, active: Bool) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.subheadline.weight(.medium))
+            Text(title)
+                .font(.caption2.weight(active ? .bold : .regular))
+                .lineLimit(1)
+        }
+        .foregroundColor(active ? Theme.accent : .white.opacity(0.75))
+    }
+
+    private func subtitleText(_ book: Book) -> String {
+        let parts = [book.author, book.narrator].compactMap { s -> String? in
+            guard let s = s, !s.isEmpty else { return nil }
+            return s
+        }
+        return parts.isEmpty ? book.displayTitle : parts.joined(separator: " · ")
+    }
+
+    private var statusBadgeText: String {
+        var parts = [rateLabel(player.rate)]
+        if sleepActive { parts.append(sleepLabel) }
+        else if !player.currentChapterBookmarks.isEmpty {
+            parts.append("\(player.currentChapterBookmarks.count) 个书签")
+        }
+        return parts.joined(separator: " · ")
     }
 
     private var sleepLabel: String {
@@ -195,7 +360,7 @@ struct PlayerView: View {
                                     Text("\(gi * groupSize + 1)-\(gi * groupSize + groups[gi].count)")
                                         .font(.subheadline.weight(.semibold))
                                         .padding(.horizontal, 12).padding(.vertical, 6)
-                                        .background(group == gi ? Color.orange : Color(.secondarySystemFill), in: Capsule())
+                                        .background(group == gi ? Theme.accent : Color(.secondarySystemFill), in: Capsule())
                                         .foregroundColor(group == gi ? .white : .primary)
                                 }
                             }
@@ -215,7 +380,7 @@ struct PlayerView: View {
                                 HStack(spacing: 10) {
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(ch.displayTitle(i + 1))
-                                            .foregroundColor(i == player.index ? .orange : .primary)
+                                            .foregroundColor(i == player.index ? Theme.accent : .primary)
                                             .multilineTextAlignment(.leading)
                                         HStack(spacing: 8) {
                                             if let d = ch.duration, d > 0 {
@@ -225,8 +390,8 @@ struct PlayerView: View {
                                             if let t = progressText(ch) {
                                                 Text(t)
                                                     .padding(.horizontal, 6).padding(.vertical, 1)
-                                                    .background((t == "已听完" ? Color.green : Color.orange).opacity(0.15), in: Capsule())
-                                                    .foregroundColor(t == "已听完" ? .green : .orange)
+                                                    .background((t == "已听完" ? Color.green : Theme.accent).opacity(0.15), in: Capsule())
+                                                    .foregroundColor(t == "已听完" ? .green : Theme.accent)
                                             }
                                         }
                                         .font(.caption)
@@ -235,7 +400,7 @@ struct PlayerView: View {
                                     Spacer()
                                     if i == player.index {
                                         Image(systemName: player.isPlaying ? "waveform" : "speaker.wave.2.fill")
-                                            .foregroundColor(.orange)
+                                            .foregroundColor(Theme.accent)
                                     }
                                 }
                             }

@@ -1,65 +1,148 @@
 import SwiftUI
 
-// MARK: - 黑胶唱片
+// MARK: - 黑胶唱片（120Hz TimelineView 丝滑低耗电版）
 
-/// 圆形封面的黑胶唱片，播放时转动、落针；和网页端「黑胶唱片」样式对应。
+/// 圆形封面的黑胶唱片，播放时转动、落针；使用 TimelineView 替代高频 Timer，更流畅省电。
 struct VinylCover: View {
     let url: URL?
     let playing: Bool
     var size: CGFloat = 280
 
-    @State private var angle: Double = 0
-    private let timer = Timer.publish(every: 1.0 / 30.0, on: .main, in: .common).autoconnect()
+    @State private var accumulated: Double = 0
+    @State private var lastDate: Date? = nil
 
     var body: some View {
-        ZStack {
+        TimelineView(.animation(paused: !playing)) { context in
+            let angle = currentAngle(at: context.date)
             ZStack {
-                Circle().fill(Color(white: 0.07))
-                ForEach(0..<7, id: \.self) { i in
+                ZStack {
+                    Circle().fill(Color(white: 0.07))
+                    ForEach(0..<7, id: \.self) { i in
+                        Circle()
+                            .stroke(Color.white.opacity(0.06), lineWidth: 1)
+                            .padding(CGFloat(10 + i * 9))
+                    }
                     Circle()
-                        .stroke(Color.white.opacity(0.05), lineWidth: 1)
-                        .padding(CGFloat(10 + i * 9))
-                }
-                Circle()
-                    .fill(
-                        AngularGradient(
-                            colors: [.clear, Color.white.opacity(0.10), .clear, Color.white.opacity(0.10), .clear],
-                            center: .center
+                        .fill(
+                            AngularGradient(
+                                colors: [.clear, Color.white.opacity(0.11), .clear, Color.white.opacity(0.11), .clear],
+                                center: .center
+                            )
                         )
-                    )
-                Color(.secondarySystemFill)
-                    .overlay(
-                        AsyncImage(url: url) { phase in
-                            switch phase {
-                            case .success(let img): img.resizable().scaledToFill()
-                            default: Image(systemName: "headphones").foregroundColor(.secondary)
-                            }
-                        }
-                    )
-                    .frame(width: size * 0.56, height: size * 0.56)
-                    .clipShape(Circle())
-                Circle().fill(Color.black).frame(width: size * 0.04, height: size * 0.04)
+                    Color(.secondarySystemFill)
+                        .overlay(CachedCoverImage(url: url))
+                        .frame(width: size * 0.56, height: size * 0.56)
+                        .clipShape(Circle())
+                    Circle().fill(Color.black).frame(width: size * 0.04, height: size * 0.04)
+                }
+                .frame(width: size, height: size)
+                .drawingGroup()
+                .rotationEffect(.degrees(angle))
+                .shadow(color: .black.opacity(0.45), radius: 22, y: 12)
+
+                // 唱针
+                ZStack(alignment: .top) {
+                    Capsule()
+                        .fill(Color.white.opacity(0.92))
+                        .frame(width: 5, height: size * 0.5)
+                    Circle().fill(Color.white).frame(width: 18, height: 18)
+                }
+                .frame(width: 18, height: size * 0.5, alignment: .top)
+                .rotationEffect(.degrees(playing ? 24 : -4), anchor: .top)
+                .animation(.easeInOut(duration: 0.45), value: playing)
+                .offset(x: size * 0.42, y: -size * 0.5)
             }
             .frame(width: size, height: size)
-            .rotationEffect(.degrees(angle))
-            .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
-
-            // 唱针
-            ZStack(alignment: .top) {
-                Capsule()
-                    .fill(Color.white.opacity(0.9))
-                    .frame(width: 5, height: size * 0.5)
-                Circle().fill(Color.white).frame(width: 18, height: 18)
+        }
+        .onChange(of: playing) { isNowPlaying in
+            if isNowPlaying {
+                lastDate = Date()
+            } else if let start = lastDate {
+                accumulated = (accumulated + Date().timeIntervalSince(start) * 36.0).truncatingRemainder(dividingBy: 360)
+                lastDate = nil
             }
-            .frame(width: 18, height: size * 0.5, alignment: .top)
-            .rotationEffect(.degrees(playing ? 24 : -4), anchor: .top)
-            .animation(.easeInOut(duration: 0.5), value: playing)
-            .offset(x: size * 0.42, y: -size * 0.5)
         }
-        .frame(width: size, height: size)
-        .onReceive(timer) { _ in
-            if playing { angle = (angle + 1.2).truncatingRemainder(dividingBy: 360) }
+        .onAppear {
+            if playing { lastDate = Date() }
         }
+    }
+
+    private func currentAngle(at date: Date) -> Double {
+        guard playing, let start = lastDate else { return accumulated }
+        return (accumulated + max(0, date.timeIntervalSince(start)) * 36.0).truncatingRemainder(dividingBy: 360)
+    }
+}
+
+// MARK: - 方案 B 沉浸式听书进度条（支持缓冲轨 + 书签刻度 + 按压加粗）
+
+struct AudiobookScrubber: View {
+    let currentTime: Double
+    let bufferedTime: Double
+    let duration: Double
+    let bookmarkPositions: [Double]
+    @Binding var scrubValue: Double?
+    let onCommit: (Double) -> Void
+
+    @State private var dragging = false
+
+    private var safeDuration: Double { max(duration, 1) }
+    private var displayValue: Double { scrubValue ?? currentTime }
+    private var progressRatio: CGFloat { CGFloat(min(1, max(0, displayValue / safeDuration))) }
+    private var bufferRatio: CGFloat { CGFloat(min(1, max(0, bufferedTime / safeDuration))) }
+
+    var body: some View {
+        GeometryReader { g in
+            let width = max(g.size.width, 1)
+            let barHeight: CGFloat = dragging ? 11 : 7
+
+            ZStack(alignment: .leading) {
+                // 背景轨
+                Capsule()
+                    .fill(Color.white.opacity(0.18))
+                    .frame(height: barHeight)
+
+                // 缓冲轨
+                Capsule()
+                    .fill(Color.white.opacity(0.28))
+                    .frame(width: width * bufferRatio, height: barHeight)
+
+                // 已播放轨
+                Capsule()
+                    .fill(Color.white.opacity(0.92))
+                    .frame(width: width * progressRatio, height: barHeight)
+
+                // 本章书签刻度点
+                ForEach(Array(bookmarkPositions.enumerated()), id: \.offset) { _, pos in
+                    let x = width * CGFloat(min(1, max(0, pos / safeDuration)))
+                    Capsule()
+                        .fill(Theme.accent)
+                        .frame(width: 3, height: barHeight + 4)
+                        .offset(x: max(0, min(width - 3, x - 1.5)))
+                }
+            }
+            .frame(height: 24)
+            .contentShape(Rectangle())
+            .animation(.spring(response: 0.22, dampingFraction: 0.78), value: dragging)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        if !dragging {
+                            dragging = true
+                            Haptic.tap()
+                        }
+                        let ratio = min(1, max(0, value.location.x / width))
+                        scrubValue = Double(ratio) * safeDuration
+                    }
+                    .onEnded { value in
+                        let ratio = min(1, max(0, value.location.x / width))
+                        let target = Double(ratio) * safeDuration
+                        dragging = false
+                        scrubValue = nil
+                        onCommit(target)
+                    }
+            )
+        }
+        .frame(height: 24)
     }
 }
 
@@ -116,7 +199,7 @@ struct SleepSheet: View {
                 } label: {
                     Text("开始").font(.headline).foregroundColor(.white)
                         .padding(.horizontal, 22).padding(.vertical, 12)
-                        .background(Color.orange, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
             }
             Spacer(minLength: 0)
@@ -178,7 +261,7 @@ struct BookmarkManagerSheet: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(b.chapterTitle ?? "章节").foregroundColor(.primary).lineLimit(1)
                                 HStack(spacing: 6) {
-                                    Image(systemName: "bookmark.fill").foregroundColor(.orange)
+                                    Image(systemName: "bookmark.fill").foregroundColor(Theme.accent)
                                     Text(formatTime(b.position))
                                     Text((b.note ?? "").isEmpty ? "无备注" : "· " + (b.note ?? ""))
                                         .lineLimit(2)
@@ -218,6 +301,9 @@ struct BookmarkManagerSheet: View {
     private func load() async {
         if let p = await APIClient.shared.fetch(PageResponse<BookmarkItem>.self, "/api/bookmarks/books/\(bookId)", query: ["page_size": "100"]) {
             items = p.items
+            if player.book?.id == bookId {
+                player.bookmarks = p.items
+            }
         }
         loaded = true
     }
@@ -234,6 +320,7 @@ struct BookmarkManagerSheet: View {
             do {
                 try await APIClient.shared.raw("POST", "/api/bookmarks", body: body)
                 newNote = ""
+                Haptic.done()
                 message = "已添加书签"
                 await load()
             } catch {
@@ -257,6 +344,7 @@ struct BookmarkManagerSheet: View {
 
     private func delete(_ b: BookmarkItem) {
         items.removeAll { $0.id == b.id }
+        player.bookmarks.removeAll { $0.id == b.id }
         Task { _ = try? await APIClient.shared.raw("DELETE", "/api/bookmarks/\(b.id)") }
     }
 

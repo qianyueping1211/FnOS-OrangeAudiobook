@@ -179,6 +179,7 @@ struct LibraryView: View {
 
     private var gridBody: some View {
         ScrollView {
+            libraryChipBar
             seriesRow
             banner
             LazyVGrid(columns: [GridItem(.adaptive(minimum: settings.gridMinWidth), spacing: 14, alignment: .top)], spacing: 18) {
@@ -187,7 +188,7 @@ struct LibraryView: View {
                         VStack(alignment: .leading, spacing: 6) {
                             CoverView(url: coverFor(b, width: 300), badge: settings.progressEnabled ? b.progressBadge : nil, online: b.libraryType == "source", ratio: settings.coverRatio)
                             Text(b.displayTitle)
-                                .font(.subheadline.weight(.medium))
+                                .font(.subheadline.weight(.semibold))
                                 .foregroundColor(.primary)
                                 .lineLimit(2)
                                 .multilineTextAlignment(.leading)
@@ -203,6 +204,38 @@ struct LibraryView: View {
             .padding(16)
             footer
         }
+    }
+
+    @ViewBuilder
+    private var libraryChipBar: some View {
+        let visible = libs.filter { $0.libraryType != "source" }
+        if !visible.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    libChip("全部书库", active: settings.libraryId == nil) { settings.setLibrary(nil) }
+                    ForEach(visible) { l in
+                        libChip(l.name, active: settings.libraryId == l.id) { settings.setLibrary(l.id) }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
+            }
+        }
+    }
+
+    private func libChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptic.tap()
+            action()
+        } label: {
+            Text(title)
+                .font(.caption.weight(active ? .bold : .medium))
+                .foregroundColor(active ? .white : .secondary)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(active ? Theme.accent : Color(.secondarySystemFill)))
+        }
+        .buttonStyle(.plain)
     }
 
     private var listBody: some View {

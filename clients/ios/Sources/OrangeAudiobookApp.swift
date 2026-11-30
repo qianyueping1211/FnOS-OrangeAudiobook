@@ -13,7 +13,7 @@ struct OrangeAudiobookApp: App {
                 .environmentObject(router)
                 .environmentObject(settings)
                 .preferredColorScheme(settings.colorScheme)
-                .tint(.orange)
+                .tint(Theme.accent)
         }
     }
 }
