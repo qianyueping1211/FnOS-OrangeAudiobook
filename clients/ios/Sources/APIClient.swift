@@ -18,7 +18,7 @@ final class APIClient {
         return URLSession(configuration: c)
     }()
 
-    private let decoder: JSONDecoder = {
+    let decoder: JSONDecoder = {
         let d = JSONDecoder()
         d.keyDecodingStrategy = .convertFromSnakeCase
         return d
@@ -113,6 +113,64 @@ final class APIClient {
 
     func fetch<T: Decodable>(_ type: T.Type, _ path: String, query: [String: String] = [:]) async -> T? {
         try? await get(path, query: query)
+    }
+}
+
+// MARK: - 本机缓存：先显示上次的数据，再在后台刷新
+
+enum DiskCache {
+    private static let dir: URL = {
+        let d = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("api-cache", isDirectory: true)
+        try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        return d
+    }()
+
+    private static func file(_ key: String) -> URL {
+        var h: UInt64 = 14695981039346656037
+        for b in key.utf8 {
+            h ^= UInt64(b)
+            h = h &* 1099511628211
+        }
+        return dir.appendingPathComponent(String(h, radix: 16))
+    }
+
+    static func read(_ key: String) -> Data? {
+        try? Data(contentsOf: file(key))
+    }
+
+    static func write(_ key: String, _ data: Data) {
+        try? data.write(to: file(key), options: .atomic)
+    }
+
+    static func clear() {
+        try? FileManager.default.removeItem(at: dir)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    }
+}
+
+extension APIClient {
+    private func cacheKey(_ path: String, _ query: [String: String]) -> String {
+        baseURL + "|" + path + "|" + query.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: "&")
+    }
+
+    /// 有本机缓存时立刻回调一次，再请求服务器，成功后更新缓存并再次回调。返回网络请求是否成功。
+    @MainActor
+    @discardableResult
+    func loadCached<T: Decodable>(_ type: T.Type, _ path: String, query: [String: String] = [:], apply: @MainActor (T) -> Void) async -> Bool {
+        let key = cacheKey(path, query)
+        if let data = DiskCache.read(key), let v = try? decoder.decode(T.self, from: data) {
+            apply(v)
+        }
+        do {
+            let (data, _) = try await raw("GET", path, query: query)
+            guard let v = try? decoder.decode(T.self, from: data) else { return false }
+            DiskCache.write(key, data)
+            apply(v)
+            return true
+        } catch {
+            return false
+        }
     }
 }
 

@@ -3,27 +3,55 @@ import SwiftUI
 struct CoverView: View {
     let url: URL?
     var corner: CGFloat = 10
+    var badge: String? = nil
+    var online = false
 
     var body: some View {
-        AsyncImage(url: url) { phase in
-            switch phase {
-            case .success(let img):
-                img.resizable().scaledToFill()
-            default:
-                ZStack {
-                    Color(.secondarySystemFill)
-                    Image(systemName: "headphones")
-                        .font(.title)
-                        .foregroundColor(.secondary)
+        // 先定好一个正方形，图片只做填充裁剪，不再撑出自己的比例去盖住下面的文字
+        Color(.secondarySystemFill)
+            .aspectRatio(1, contentMode: .fit)
+            .overlay(
+                AsyncImage(url: url) { phase in
+                    switch phase {
+                    case .success(let img):
+                        img.resizable().scaledToFill()
+                    default:
+                        Image(systemName: "headphones")
+                            .font(.title)
+                            .foregroundColor(.secondary)
+                    }
+                }
+            )
+            .overlay(alignment: .bottomLeading) {
+                if let badge = badge {
+                    Text(badge)
+                        .font(.system(size: 10, weight: .medium).monospacedDigit())
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 6)
+                        .padding(.top, 18)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            LinearGradient(colors: [.clear, Color.black.opacity(0.55)], startPoint: .top, endPoint: .bottom)
+                        )
                 }
             }
-        }
-        .aspectRatio(1, contentMode: .fit)
-        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .stroke(Color.black.opacity(0.08), lineWidth: 0.5)
-        )
+            .overlay(alignment: .topTrailing) {
+                if online {
+                    Label("在线", systemImage: "cloud")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundColor(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Color.black.opacity(0.45)))
+                        .padding(6)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
+                    .stroke(Color.black.opacity(0.08), lineWidth: 0.5)
+            )
     }
 }
 
@@ -36,10 +64,12 @@ struct BookCard: View {
     let subtitle: String?
     let cover: URL?
     var size: CGFloat = 130
+    var badge: String? = nil
+    var online = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            CoverView(url: cover)
+            CoverView(url: cover, badge: badge, online: online)
                 .frame(width: size, height: size)
             Text(title)
                 .font(.subheadline.weight(.medium))

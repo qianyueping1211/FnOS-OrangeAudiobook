@@ -7,37 +7,31 @@ final class TabRouter: ObservableObject {
 struct HomeView: View {
     @EnvironmentObject private var router: TabRouter
 
+    // 每一块数据独立加载、独立显示；打开时先用上次缓存的内容，不再等全部请求完成
     @State private var recent: [RecentItem] = []
-    @State private var all: [Book] = []
+    @State private var recentReady = false
+    @State private var latest: [Book] = []
+    @State private var shelfCount: Int?
     @State private var favorites: [Book] = []
-    @State private var playlistCount = 0
-    @State private var loaded = false
+    @State private var favCount: Int?
+    @State private var playlistCount: Int?
     @State private var failed = false
     @State private var query = ""
+    @State private var results: [Book] = []
+    @State private var searchBusy = false
     @State private var starting = false
-
-    private var latest: [Book] {
-        Array(all.sorted { ($0.createdAt ?? "") > ($1.createdAt ?? "") }.prefix(20))
-    }
 
     private var searching: Bool {
         !query.trimmingCharacters(in: .whitespaces).isEmpty
-    }
-
-    private var results: [Book] {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return all.filter {
-            $0.displayTitle.lowercased().contains(q)
-                || ($0.author ?? "").lowercased().contains(q)
-                || ($0.narrator ?? "").lowercased().contains(q)
-        }
     }
 
     var body: some View {
         ScrollView {
             if searching {
                 LazyVStack(alignment: .leading, spacing: 12) {
-                    if results.isEmpty {
+                    if searchBusy && results.isEmpty {
+                        HStack { Spacer(); ProgressView(); Spacer() }.padding(.top, 24)
+                    } else if results.isEmpty {
                         ErrorBanner(text: "没有找到相关书籍")
                     }
                     ForEach(results) { b in
@@ -50,7 +44,7 @@ struct HomeView: View {
                 .padding(.vertical, 8)
             } else {
                 VStack(alignment: .leading, spacing: 24) {
-                    if failed && all.isEmpty {
+                    if failed && latest.isEmpty && shelfCount == nil {
                         ErrorBanner(text: "无法加载内容，请检查网络后下拉刷新")
                     }
                     if let first = recent.first {
@@ -75,13 +69,15 @@ struct HomeView: View {
                         section("最近上新") {
                             ForEach(latest) { b in bookLink(b) }
                         }
+                    } else if shelfCount == nil && !failed {
+                        HStack { Spacer(); ProgressView(); Spacer() }
                     }
                     if !favorites.isEmpty {
                         section("我的收藏") {
                             ForEach(favorites) { b in bookLink(b) }
                         }
                     }
-                    if loaded && !failed && all.isEmpty {
+                    if shelfCount == 0 {
                         ErrorBanner(text: "还没有书籍")
                     }
                 }
@@ -94,7 +90,8 @@ struct HomeView: View {
         .searchable(text: $query, prompt: "搜索书名、作者、演播者")
         .safeAreaInset(edge: .bottom) { MiniPlayerBar() }
         .refreshable { await load() }
-        .task { if !loaded { await load() } }
+        .task { await load() }
+        .task(id: query) { await search() }
     }
 
     // MARK: - 组件
@@ -141,20 +138,24 @@ struct HomeView: View {
     private var tiles: some View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
             Button { router.selection = 1 } label: {
-                tile("books.vertical.fill", "书架", "\(all.count) 项")
+                tile("books.vertical.fill", "书架", count(shelfCount))
             }
             NavigationLink { FavoritesView() } label: {
-                tile("heart.fill", "我的收藏", "\(favorites.count) 项")
+                tile("heart.fill", "我的收藏", count(favCount))
             }
             NavigationLink { HistoryView() } label: {
-                tile("clock.arrow.circlepath", "最近收听", "\(recent.count) 项")
+                tile("clock.arrow.circlepath", "最近收听", recentReady ? "\(recent.count) 项" : "加载中")
             }
             Button { router.selection = 2 } label: {
-                tile("music.note.list", "书单", "\(playlistCount) 项")
+                tile("music.note.list", "书单", count(playlistCount))
             }
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 16)
+    }
+
+    private func count(_ n: Int?) -> String {
+        n.map { "\($0) 项" } ?? "加载中"
     }
 
     private func tile(_ icon: String, _ title: String, _ sub: String) -> some View {
@@ -175,7 +176,13 @@ struct HomeView: View {
 
     private func bookLink(_ b: Book) -> some View {
         NavigationLink(value: BookRoute(id: b.id)) {
-            BookCard(title: b.displayTitle, subtitle: b.author, cover: coverFor(b, width: 300))
+            BookCard(
+                title: b.displayTitle,
+                subtitle: b.author,
+                cover: coverFor(b, width: 300),
+                badge: b.progressBadge,
+                online: b.libraryType == "source"
+            )
         }
         .buttonStyle(.plain)
     }
@@ -204,21 +211,42 @@ struct HomeView: View {
         }
     }
 
+    private func search() async {
+        let q = query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else {
+            results = []
+            return
+        }
+        searchBusy = true
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        if Task.isCancelled { return }
+        if let p = await APIClient.shared.fetch(PageResponse<Book>.self, "/api/books/page", query: ["search": q, "page_size": "40"]) {
+            if Task.isCancelled { return }
+            results = p.items
+        }
+        searchBusy = false
+    }
+
     private func load() async {
         let api = APIClient.shared
-        async let r = api.fetch([RecentItem].self, "/api/progress/recent")
-        async let b = api.fetch([Book].self, "/api/books")
-        async let f = api.fetch([Book].self, "/api/favorites")
-        async let p = api.fetch([Playlist].self, "/api/playlists")
-        let (rr, bb, ff, pp) = await (r, b, f, p)
-        if let rr = rr {
-            var seen = Set<String>()
-            recent = rr.filter { seen.insert($0.bookId).inserted }.prefix(10).map { $0 }
+        async let a: Bool = api.loadCached(PageResponse<Book>.self, "/api/books/page", query: ["page_size": "12", "sort": "created"]) { p in
+            latest = p.items
+            shelfCount = p.total ?? p.items.count
         }
-        if let bb = bb { all = bb }
-        if let ff = ff { favorites = ff }
-        if let pp = pp { playlistCount = pp.count }
-        failed = (bb == nil)
-        loaded = true
+        async let b: Bool = api.loadCached([RecentItem].self, "/api/progress/recent") { r in
+            var seen = Set<String>()
+            recent = r.filter { seen.insert($0.bookId).inserted }.prefix(10).map { $0 }
+            recentReady = true
+        }
+        async let c: Bool = api.loadCached([Book].self, "/api/favorites") { f in
+            favorites = Array(f.prefix(20))
+            favCount = f.count
+        }
+        async let d: Bool = api.loadCached([Playlist].self, "/api/playlists") { p in
+            playlistCount = p.count
+        }
+        let (ra, rb, _, _) = await (a, b, c, d)
+        failed = !ra
+        if rb { recentReady = true }
     }
 }

@@ -111,6 +111,7 @@ final class AuthStore: ObservableObject {
         Keychain.delete("token")
         defaults.removeObject(forKey: "token_fallback")
         APIClient.shared.token = ""
+        DiskCache.clear()
         isLoggedIn = false
     }
 }

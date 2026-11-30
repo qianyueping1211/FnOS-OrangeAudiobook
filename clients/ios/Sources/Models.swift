@@ -26,9 +26,10 @@ struct Book: Decodable, Identifiable, Hashable {
     var libraryType: String?
     var isFavorite: Bool?
     var createdAt: String?
+    var progressPercent: Double?
 
     enum CodingKeys: String, CodingKey {
-        case id, libraryId, title, author, narrator, coverUrl, description, libraryType, isFavorite, createdAt
+        case id, libraryId, title, author, narrator, coverUrl, description, libraryType, isFavorite, createdAt, progressPercent
     }
 
     init(from decoder: Decoder) throws {
@@ -42,6 +43,7 @@ struct Book: Decodable, Identifiable, Hashable {
         description = try? c.decode(String.self, forKey: .description)
         libraryType = try? c.decode(String.self, forKey: .libraryType)
         createdAt = try? c.decode(String.self, forKey: .createdAt)
+        progressPercent = try? c.decode(Double.self, forKey: .progressPercent)
         if let b = try? c.decode(Bool.self, forKey: .isFavorite) {
             isFavorite = b
         } else if let i = try? c.decode(Int.self, forKey: .isFavorite) {
@@ -54,6 +56,15 @@ struct Book: Decodable, Identifiable, Hashable {
     var displayTitle: String {
         if let t = title, !t.isEmpty { return t }
         return "未命名"
+    }
+
+    /// 封面角标：未读 / 百分比 / 已读（和网页端一致）。接口没给进度时不显示。
+    var progressBadge: String? {
+        guard let p = progressPercent else { return nil }
+        let n = Int(min(100, max(0, p.rounded())))
+        if n >= 100 { return "已读" }
+        if n == 0 { return "未读" }
+        return "\(n)%"
     }
 }
 

@@ -1,41 +1,93 @@
 import SwiftUI
 
+/// 书架数据：和网页端一样按页向服务器要，筛选、排序、搜索都在服务器完成，滚到底自动加载下一页。
+@MainActor
+final class LibraryModel: ObservableObject {
+    @Published var items: [Book] = []
+    @Published var total = 0
+    @Published var loading = false
+    @Published var loadingMore = false
+    @Published var failed = false
+
+    private var page = 1
+    private let pageSize = 30
+    private var generation = 0
+    private var libraryId: String?
+    private var sort = "created"
+    private var query = ""
+
+    private func params(page: Int) -> [String: String] {
+        var q = ["page": String(page), "page_size": String(pageSize), "sort": sort]
+        if let l = libraryId, !l.isEmpty { q["library_id"] = l }
+        if !query.isEmpty { q["search"] = query }
+        return q
+    }
+
+    func reload(libraryId: String?, sort: String, query: String) async {
+        self.libraryId = libraryId
+        self.sort = sort
+        self.query = query
+        await reload()
+    }
+
+    func reload() async {
+        generation += 1
+        let g = generation
+        failed = false
+        loading = items.isEmpty
+        let ok = await APIClient.shared.loadCached(PageResponse<Book>.self, "/api/books/page", query: params(page: 1)) { [weak self] p in
+            guard let self = self, g == self.generation else { return }
+            self.items = p.items
+            self.total = p.total ?? p.items.count
+            self.page = 1
+        }
+        if g == generation {
+            loading = false
+            failed = !ok && items.isEmpty
+        }
+    }
+
+    func loadMoreIfNeeded(current: Book) async {
+        guard !loadingMore, !loading, items.count < total,
+              let idx = items.firstIndex(where: { $0.id == current.id }),
+              idx >= items.count - 8 else { return }
+        loadingMore = true
+        let g = generation
+        let next = page + 1
+        if let p = await APIClient.shared.fetch(PageResponse<Book>.self, "/api/books/page", query: params(page: next)), g == generation {
+            let existing = Set(items.map { $0.id })
+            items += p.items.filter { !existing.contains($0.id) }
+            page = next
+            total = p.total ?? total
+        }
+        loadingMore = false
+    }
+}
+
 struct LibraryView: View {
     enum Sort: String, CaseIterable, Identifiable {
         case recent = "最近添加"
         case title = "书名"
         case author = "作者"
         var id: String { rawValue }
+        var api: String {
+            switch self {
+            case .recent: return "created"
+            case .title: return "title"
+            case .author: return "author"
+            }
+        }
     }
 
-    @State private var books: [Book] = []
+    @StateObject private var model = LibraryModel()
     @State private var libs: [LibraryInfo] = []
     @State private var selectedLib: String?
     @State private var sort: Sort = .recent
     @State private var query = ""
-    @State private var loaded = false
-    @State private var failed = false
     @AppStorage("library_grid") private var grid = true
 
-    private var filtered: [Book] {
-        var list = books
-        if let l = selectedLib { list = list.filter { $0.libraryId == l } }
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        if !q.isEmpty {
-            list = list.filter {
-                $0.displayTitle.lowercased().contains(q)
-                    || ($0.author ?? "").lowercased().contains(q)
-                    || ($0.narrator ?? "").lowercased().contains(q)
-            }
-        }
-        switch sort {
-        case .recent:
-            return list.sorted { ($0.createdAt ?? "") > ($1.createdAt ?? "") }
-        case .title:
-            return list.sorted { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
-        case .author:
-            return list.sorted { ($0.author ?? "").localizedStandardCompare($1.author ?? "") == .orderedAscending }
-        }
+    private var filterKey: String {
+        "\(selectedLib ?? "")|\(sort.rawValue)|\(query.trimmingCharacters(in: .whitespaces))"
     }
 
     var body: some View {
@@ -66,16 +118,36 @@ struct LibraryView: View {
             }
         }
         .safeAreaInset(edge: .bottom) { MiniPlayerBar() }
-        .refreshable { await load() }
-        .task { if !loaded { await load() } }
+        .refreshable { await model.reload() }
+        .task(id: filterKey) {
+            let q = query.trimmingCharacters(in: .whitespaces)
+            if !q.isEmpty {
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                if Task.isCancelled { return }
+            }
+            await model.reload(libraryId: selectedLib, sort: sort.api, query: q)
+        }
+        .task {
+            await APIClient.shared.loadCached([LibraryInfo].self, "/api/libraries") { libs = $0 }
+        }
     }
 
     @ViewBuilder
     private var banner: some View {
-        if failed && books.isEmpty {
+        if model.loading && model.items.isEmpty {
+            HStack { Spacer(); ProgressView(); Spacer() }.padding(.top, 40)
+        } else if model.failed {
             ErrorBanner(text: "无法加载书架，请下拉刷新")
-        } else if loaded && filtered.isEmpty {
+        } else if !model.loading && model.items.isEmpty {
             ErrorBanner(text: query.isEmpty ? "书架还是空的" : "没有找到相关书籍")
+        }
+    }
+
+    private var footer: some View {
+        Group {
+            if model.loadingMore {
+                HStack { Spacer(); ProgressView(); Spacer() }.padding(.vertical, 12)
+            }
         }
     }
 
@@ -83,10 +155,10 @@ struct LibraryView: View {
         ScrollView {
             banner
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 14, alignment: .top)], spacing: 18) {
-                ForEach(filtered) { b in
+                ForEach(model.items) { b in
                     NavigationLink(value: BookRoute(id: b.id)) {
                         VStack(alignment: .leading, spacing: 6) {
-                            CoverView(url: coverFor(b, width: 300))
+                            CoverView(url: coverFor(b, width: 300), badge: b.progressBadge, online: b.libraryType == "source")
                             Text(b.displayTitle)
                                 .font(.subheadline.weight(.medium))
                                 .foregroundColor(.primary)
@@ -98,34 +170,23 @@ struct LibraryView: View {
                         }
                     }
                     .buttonStyle(.plain)
+                    .onAppear { Task { await model.loadMoreIfNeeded(current: b) } }
                 }
             }
             .padding(16)
+            footer
         }
     }
 
     private var listBody: some View {
         List {
             banner.listRowBackground(Color.clear)
-            ForEach(filtered) { b in
+            ForEach(model.items) { b in
                 NavigationLink(value: BookRoute(id: b.id)) { BookRow(book: b) }
+                    .onAppear { Task { await model.loadMoreIfNeeded(current: b) } }
             }
+            footer.listRowBackground(Color.clear)
         }
         .listStyle(.plain)
-    }
-
-    private func load() async {
-        let api = APIClient.shared
-        async let b = api.fetch([Book].self, "/api/books")
-        async let l = api.fetch([LibraryInfo].self, "/api/libraries")
-        let (bb, ll) = await (b, l)
-        if let bb = bb {
-            books = bb
-            failed = false
-        } else {
-            failed = true
-        }
-        if let ll = ll { libs = ll }
-        loaded = true
     }
 }
