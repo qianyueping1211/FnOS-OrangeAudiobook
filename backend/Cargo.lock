@@ -4589,7 +4589,7 @@ dependencies = [
 
 [[package]]
 name = "ting_reader"
-version = "2.2.69"
+version = "2.2.70"
 dependencies = [
  "aes-gcm",
  "anyhow",
