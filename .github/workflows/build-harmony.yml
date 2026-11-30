@@ -2,7 +2,7 @@ name: Build HarmonyOS App & HAP
 
 # 鸿蒙客户端的打包流程，和 fnOS 安装包 / iOS 打包互不影响：
 # 只在 clients/harmony/ 目录变化时触发，发布的 Release 标签为 harmony-v<版本>-build-<流水号>，且不会成为「最新版本」。
-# 配置了 OHOS_* Secrets 时自动产出已签名的 OrangeAudiobook.app（可直接上传华为 AGC 邀测 AppTest / 上架）与 OrangeAudiobook.hap。
+# 配置了 OHOS_* Secrets 时使用华为官方 hap-sign-tool.jar 自动签出 OrangeAudiobook.app（可直接上传华为 AGC 邀测 AppTest / 上架）与 OrangeAudiobook.hap。
 
 on:
   push:
@@ -33,7 +33,21 @@ jobs:
         with:
           cache: true
 
-      - name: Configure Release Signing (from GitHub Secrets)
+      - name: Install dependencies
+        run: ohpm install --all
+
+      - name: Build Unsigned HAP & APP
+        run: |
+          hvigorw clean assembleHap assembleApp -p product=default -p buildMode=release --no-daemon
+          HAP=$(find entry/build -name "*.hap" | head -n 1)
+          APP=$(find build/outputs -name "*.app" | head -n 1)
+          test -n "$HAP"
+          test -n "$APP"
+          cp "$HAP" OrangeAudiobook-unsigned.hap
+          cp "$APP" OrangeAudiobook-unsigned.app
+          ls -lh OrangeAudiobook-unsigned.*
+
+      - name: Sign HAP & APP with Huawei hap-sign-tool
         env:
           OHOS_P12_B64: ${{ secrets.OHOS_P12_B64 }}
           OHOS_CER_B64: ${{ secrets.OHOS_CER_B64 }}
@@ -49,56 +63,43 @@ jobs:
             printf '%s' "$OHOS_CER_B64" | base64 -d > "$SIGN_DIR/release.cer"
             printf '%s' "$OHOS_P7B_B64" | base64 -d > "$SIGN_DIR/release.p7b"
 
-            node -e '
-              const fs = require("fs");
-              const signDir = process.env.RUNNER_TEMP + "/ohos-sign";
-              const cfg = JSON.parse(fs.readFileSync("build-profile.json5", "utf8"));
-              cfg.app.signingConfigs = [{
-                name: "default",
-                type: "HarmonyOS",
-                material: {
-                  certpath: signDir + "/release.cer",
-                  storePassword: process.env.OHOS_STORE_PASS,
-                  keyAlias: process.env.OHOS_KEY_ALIAS,
-                  keyPassword: process.env.OHOS_KEY_PASS,
-                  profile: signDir + "/release.p7b",
-                  signAlg: "SHA256withECDSA",
-                  storeFile: signDir + "/orange.p12"
-                }
-              }];
-              fs.writeFileSync("build-profile.json5", JSON.stringify(cfg, null, 2));
-            '
+            SIGN_TOOL=$(find "$HOME" /opt /usr -name "hap-sign-tool.jar" 2>/dev/null | head -n 1)
+            echo "Using hap-sign-tool: $SIGN_TOOL"
+            test -n "$SIGN_TOOL"
+
+            java -jar "$SIGN_TOOL" sign-app \
+              -keyAlias "$OHOS_KEY_ALIAS" \
+              -signAlg SHA256withECDSA \
+              -mode localSign \
+              -appCertFile "$SIGN_DIR/release.cer" \
+              -profileFile "$SIGN_DIR/release.p7b" \
+              -inFile OrangeAudiobook-unsigned.hap \
+              -keystoreFile "$SIGN_DIR/orange.p12" \
+              -outFile OrangeAudiobook.hap \
+              -keyPwd "$OHOS_KEY_PASS" \
+              -keystorePwd "$OHOS_STORE_PASS" \
+              -signCode 1
+
+            java -jar "$SIGN_TOOL" sign-app \
+              -keyAlias "$OHOS_KEY_ALIAS" \
+              -signAlg SHA256withECDSA \
+              -mode localSign \
+              -appCertFile "$SIGN_DIR/release.cer" \
+              -profileFile "$SIGN_DIR/release.p7b" \
+              -inFile OrangeAudiobook-unsigned.app \
+              -keystoreFile "$SIGN_DIR/orange.p12" \
+              -outFile OrangeAudiobook.app \
+              -keyPwd "$OHOS_KEY_PASS" \
+              -keystorePwd "$OHOS_STORE_PASS" \
+              -signCode 1
+
             echo "SIGNED=true" >> "$GITHUB_ENV"
           else
+            cp OrangeAudiobook-unsigned.hap OrangeAudiobook.hap
+            cp OrangeAudiobook-unsigned.app OrangeAudiobook.app
             echo "SIGNED=false" >> "$GITHUB_ENV"
           fi
-
-      - name: Install dependencies
-        run: ohpm install --all
-
-      - name: Build Signed App & HAP
-        run: |
-          if [ "$SIGNED" = "true" ]; then
-            hvigorw clean assembleHap assembleApp -p product=default -p buildMode=release --no-daemon
-          else
-            hvigorw clean assembleHap -p product=default -p buildMode=release --no-daemon
-          fi
-
-          HAP=$(find entry/build -name "*signed.hap" | head -n 1)
-          if [ -z "$HAP" ]; then
-            HAP=$(find entry/build -name "*.hap" | head -n 1)
-          fi
-          test -n "$HAP"
-          cp "$HAP" OrangeAudiobook.hap
-
-          APP=$(find build/outputs -name "*signed.app" 2>/dev/null | head -n 1 || true)
-          if [ -z "$APP" ]; then
-            APP=$(find build/outputs -name "*.app" 2>/dev/null | head -n 1 || true)
-          fi
-          if [ -n "$APP" ]; then
-            cp "$APP" OrangeAudiobook.app
-          fi
-          ls -lh OrangeAudiobook.*
+          ls -lh OrangeAudiobook.hap OrangeAudiobook.app
 
       - uses: actions/upload-artifact@v4
         with:
@@ -117,15 +118,13 @@ jobs:
           TAG="harmony-v${VERSION}-build-${{ github.run_number }}"
           TITLE="橙子听书 HarmonyOS v${VERSION} (build ${{ github.run_number }})"
           NOTES=$(awk -v ver="## [${VERSION}]" '$0 == ver {flag=1; next} /^## \[/ && flag {exit} flag' CHANGELOG.md)
-          FILES=("OrangeAudiobook.hap")
-          if [ -f "OrangeAudiobook.app" ]; then
-            FILES+=("OrangeAudiobook.app")
+          if [ "$SIGNED" = "true" ]; then
             SUFFIX="已使用发布证书自动签名：`OrangeAudiobook.app` 可直接上传至华为 AGC 邀测（AppTest）或应用市场发布。"
           else
-            SUFFIX="未签名 HAP（HarmonyOS 5.0+ / API 12+）。"
+            SUFFIX="未签名包（HarmonyOS 5.0+ / API 12+）。"
           fi
           BODY=$(printf "%s\n\n%s" "$NOTES" "$SUFFIX")
-          gh release create "$TAG" "${FILES[@]}" \
+          gh release create "$TAG" OrangeAudiobook.app OrangeAudiobook.hap \
             --title "$TITLE" \
             --notes "$BODY" \
             --latest=false
