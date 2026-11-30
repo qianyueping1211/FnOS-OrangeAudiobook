@@ -43,6 +43,7 @@ struct SearchResultsView: View {
     @State private var localBusy = false
     @State private var libraries: [LibraryInfo] = []
     @State private var tags: [String] = []
+    @State private var mode = 0   // 0 全部 / 1 书架 / 2 在线
     @State private var libraryId = ""
     @State private var tag = ""
 
@@ -53,25 +54,36 @@ struct SearchResultsView: View {
     @State private var openedBook: BookRoute?
     @State private var showOpened = false
 
-    private var key: String { "\(query)|\(libraryId)|\(tag)|\(settings.onlineBooks)" }
+    private var key: String { "\(query)|\(libraryId)|\(tag)|\(settings.onlineBooks)|\(mode)" }
+    private var showLocal: Bool { !settings.onlineBooks || mode != 2 }
+    private var showOnline: Bool { settings.onlineBooks && mode != 1 }
 
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 12) {
-            filterBar
-            Text("本地书架").font(.headline).padding(.horizontal, 16)
-            if localBusy && local.isEmpty {
+            if settings.onlineBooks {
+                Picker("来源", selection: $mode) {
+                    Text("全部").tag(0)
+                    Text("书架").tag(1)
+                    Text("在线").tag(2)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 16)
+            }
+            if showLocal { filterBar }
+            if showLocal { Text("本地书架").font(.headline).padding(.horizontal, 16) }
+            if showLocal && localBusy && local.isEmpty {
                 HStack { Spacer(); ProgressView(); Spacer() }.padding(.top, 12)
-            } else if local.isEmpty {
+            } else if showLocal && local.isEmpty {
                 ErrorBanner(text: "没有找到相关书籍").padding(.horizontal, 16)
             }
-            ForEach(local) { b in
+            ForEach(showLocal ? local : []) { b in
                 NavigationLink(value: BookRoute(id: b.id)) {
                     BookRow(book: b).padding(.horizontal, 16)
                 }
                 .buttonStyle(.plain)
             }
 
-            if settings.onlineBooks {
+            if showOnline {
                 Text("在线书源").font(.headline).padding(.horizontal, 16).padding(.top, 8)
                 if onlineBusy {
                     HStack { Spacer(); ProgressView(); Spacer() }
@@ -149,10 +161,13 @@ struct SearchResultsView: View {
         guard !q.isEmpty else { return }
         try? await Task.sleep(nanoseconds: 300_000_000)
         if Task.isCancelled { return }
-        async let l: Void = searchLocal(q)
-        async let o: Void = searchOnline(q)
+        async let l: Void = searchLocalIfNeeded(q)
+        async let o: Void = searchOnlineIfNeeded(q)
         _ = await (l, o)
     }
+
+    private func searchLocalIfNeeded(_ q: String) async { if showLocal { await searchLocal(q) } }
+    private func searchOnlineIfNeeded(_ q: String) async { if showOnline { await searchOnline(q) } }
 
     private func searchLocal(_ q: String) async {
         localBusy = true

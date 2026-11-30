@@ -22,7 +22,7 @@ struct HomeView: View {
     @State private var query = ""
     @State private var starting = false
 
-    private var latest: [Book] { allLatest.filter { !settings.hidden($0) } }
+    private var latest: [Book] { allLatest.filter { $0.libraryType != "source" && !settings.hidden($0) } }
     private var favorites: [Book] { allFavorites.filter { !settings.hidden($0) } }
     private var recent: [RecentItem] { allRecent.filter { !settings.hidden($0) } }
 

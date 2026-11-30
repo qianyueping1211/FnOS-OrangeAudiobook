@@ -83,12 +83,16 @@ struct LibraryView: View {
     private var grid: Bool { settings.viewMode != "list" }
 
     private var filterKey: String {
-        "\(settings.libraryId ?? "")|\(settings.sortBy)|\(query.trimmingCharacters(in: .whitespaces))"
+        "\(settings.libraryId ?? "")|\(settings.sortBy)"
     }
+
+    private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
     var body: some View {
         Group {
-            if grid { gridBody } else { listBody }
+            if searching {
+                ScrollView { SearchResultsView(query: query.trimmingCharacters(in: .whitespaces)) }
+            } else if grid { gridBody } else { listBody }
         }
         .navigationTitle("书架")
         .navigationDestination(for: BookRoute.self) { BookDetailView(bookId: $0.id) }
@@ -117,12 +121,7 @@ struct LibraryView: View {
         .safeAreaInset(edge: .bottom) { MiniPlayerBar() }
         .refreshable { await model.reload() }
         .task(id: filterKey) {
-            let q = query.trimmingCharacters(in: .whitespaces)
-            if !q.isEmpty {
-                try? await Task.sleep(nanoseconds: 300_000_000)
-                if Task.isCancelled { return }
-            }
-            await model.reload(libraryId: settings.libraryId, sort: apiSort(settings.sortBy), query: q)
+            await model.reload(libraryId: settings.libraryId, sort: apiSort(settings.sortBy), query: "")
         }
         .task {
             await APIClient.shared.loadCached([LibraryInfo].self, "/api/libraries") { libs = $0 }
