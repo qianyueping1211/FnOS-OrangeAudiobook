@@ -182,11 +182,11 @@ export struct HomeView {
               this.bookSection('为你推荐', this.recommended(), () => this.onSwitchTab(1))
             }
 
-            // 快捷入口（收藏 / 历史 / 书单）
+            // 快捷入口（收藏 / 历史 / 书单：单行紧凑胶囊）
             Row({ space: 10 }) {
-              this.quickPill($r('app.media.ic_heart_fill'), '收藏', `${this.favorites.length} 本`, () => this.onOpenSubPage('favorites'))
-              this.quickPill($r('app.media.ic_history'), '历史', `${this.recent.length} 项`, () => this.onOpenSubPage('history'))
-              this.quickPill($r('app.media.ic_playlist'), '书单', `${this.playlists.length} 个`, () => this.onSwitchTab(2))
+              this.quickPill($r('app.media.ic_heart_fill'), '收藏', `${this.favorites.length}`, () => this.onOpenSubPage('favorites'))
+              this.quickPill($r('app.media.ic_history'), '历史', `${this.recent.length}`, () => this.onOpenSubPage('history'))
+              this.quickPill($r('app.media.ic_playlist'), '书单', `${this.playlists.length}`, () => this.onSwitchTab(2))
             }
             .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE })
             .width('100%')
@@ -411,19 +411,27 @@ export struct HomeView {
   }
 
   @Builder
-  quickPill(icon: Resource, title: string, sub: string, action: () => void) {
-    Row({ space: 8 }) {
-      DSIcon({ icon: icon, iconSize: 18, tint: DSColor.ACCENT })
-      Column({ space: 1 }) {
-        Text(title).fontSize(13).fontWeight(FontWeight.Bold).fontColor(DSColor.TEXT_PRIMARY)
-        Text(sub).fontSize(11).fontColor(DSColor.TEXT_SECONDARY)
+  quickPill(icon: Resource, title: string, count: string, action: () => void) {
+    Row({ space: 6 }) {
+      DSIcon({ icon: icon, iconSize: 15, tint: DSColor.ACCENT })
+      Text(title)
+        .fontSize(14)
+        .fontWeight(FontWeight.Medium)
+        .fontColor(DSColor.TEXT_PRIMARY)
+        .maxLines(1)
+      if (count.length > 0) {
+        Text(count)
+          .fontSize(12)
+          .fontColor(DSColor.TEXT_SECONDARY)
+          .maxLines(1)
       }
-      .alignItems(HorizontalAlign.Start)
     }
     .layoutWeight(1)
-    .padding({ left: 12, right: 10, top: 12, bottom: 12 })
+    .height(40)
+    .justifyContent(FlexAlign.Center)
+    .alignItems(VerticalAlign.Center)
     .backgroundColor(DSColor.SURFACE)
-    .borderRadius(DSRadius.CARD)
+    .borderRadius(14)
     .border({ width: 0.75, color: DSColor.STROKE })
     .onClick(() => action())
   }

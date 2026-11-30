@@ -279,37 +279,38 @@ struct HomeView: View {
     private var quickEntryStrip: some View {
         HStack(spacing: 10) {
             NavigationLink { FavoritesView() } label: {
-                quickPill("heart.fill", "收藏", favCount.map { "\($0) 本" } ?? "…")
+                quickPill("heart.fill", "收藏", favCount.map(String.init) ?? "")
             }
             NavigationLink { HistoryView() } label: {
-                quickPill("clock.arrow.circlepath", "历史", recentReady ? "\(recent.count) 项" : "…")
+                quickPill("clock.arrow.circlepath", "历史", recentReady ? "\(recent.count)" : "")
             }
             Button { router.selection = 2 } label: {
-                quickPill("music.note.list", "书单", playlistCount.map { "\($0) 个" } ?? "…")
+                quickPill("music.note.list", "书单", playlistCount.map(String.init) ?? "")
             }
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 16)
     }
 
-    private func quickPill(_ icon: String, _ title: String, _ sub: String) -> some View {
-        HStack(spacing: 8) {
+    private func quickPill(_ icon: String, _ title: String, _ count: String) -> some View {
+        HStack(spacing: 6) {
             Image(systemName: icon)
-                .font(.subheadline.weight(.semibold))
+                .font(.footnote.weight(.semibold))
                 .foregroundColor(Theme.accent)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundColor(.primary)
-                Text(sub)
-                    .font(.caption2)
+            Text(title)
+                .font(.subheadline.weight(.semibold))
+                .foregroundColor(.primary)
+                .lineLimit(1)
+            if !count.isEmpty {
+                Text(count)
+                    .font(.caption.monospacedDigit())
                     .foregroundColor(.secondary)
+                    .lineLimit(1)
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 12)
-        .glassSurface(cornerRadius: 16)
+        .frame(maxWidth: .infinity)
+        .frame(height: 40)
+        .glassSurface(cornerRadius: 14)
     }
 
     private var recommended: [Book] {
