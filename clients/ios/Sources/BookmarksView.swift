@@ -5,32 +5,49 @@ struct BookmarkBooksRoute: Hashable {
     let title: String
 }
 
-/// 设置里的「我的书签」：按书籍分组。
+/// 设置里的「我的书签」：方案 B 毛玻璃卡片列表。
 struct BookmarkBooksView: View {
     @State private var items: [ActivityBook] = []
     @State private var loaded = false
 
     var body: some View {
-        List {
-            if loaded && items.isEmpty {
-                ErrorBanner(text: "还没有书签。在播放页点「书签」即可记录当前位置").listRowBackground(Color.clear)
-            }
-            ForEach(items) { it in
-                NavigationLink(value: BookmarkBooksRoute(bookId: it.bookId, title: it.bookTitle ?? "未命名")) {
-                    HStack(spacing: 12) {
-                        CoverView(url: APIClient.shared.coverURL(it.coverUrl, libraryId: it.libraryId, bookId: it.bookId, width: 200), corner: 8)
-                            .frame(width: 56, height: 56)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(it.bookTitle ?? "未命名").lineLimit(2)
-                            if let c = it.latestChapterTitle, !c.isEmpty {
-                                Text(c).font(.caption).foregroundColor(.secondary).lineLimit(1)
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                if loaded && items.isEmpty {
+                    ErrorBanner(text: "还没有书签。在播放页点「书签」即可记录当前位置")
+                        .padding(.top, 40)
+                }
+                ForEach(items) { it in
+                    NavigationLink(value: BookmarkBooksRoute(bookId: it.bookId, title: it.bookTitle ?? "未命名")) {
+                        HStack(spacing: 12) {
+                            CoverView(url: APIClient.shared.coverURL(it.coverUrl, libraryId: it.libraryId, bookId: it.bookId, width: 200), corner: 10)
+                                .frame(width: 56, height: 56)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(it.bookTitle ?? "未命名")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(.primary)
+                                    .lineLimit(2)
+                                if let c = it.latestChapterTitle, !c.isEmpty {
+                                    Text(c)
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                        .lineLimit(1)
+                                }
                             }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
                         }
+                        .padding(12)
+                        .glassSurface(cornerRadius: 16)
                     }
+                    .buttonStyle(.plain)
                 }
             }
+            .padding(16)
         }
-        .listStyle(.plain)
+        .background(PageBackdrop())
         .navigationTitle("我的书签")
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: BookmarkBooksRoute.self) { BookmarkListView(bookId: $0.bookId, title: $0.title) }
@@ -56,35 +73,62 @@ struct BookmarkListView: View {
     @State private var errorText: String?
 
     var body: some View {
-        List {
-            if loaded && items.isEmpty {
-                ErrorBanner(text: "这本书还没有书签").listRowBackground(Color.clear)
-            }
-            ForEach(items) { b in
-                Button {
-                    Task {
-                        if !(await PlayLauncher.play(bookId: bookId, chapterId: b.chapterId, position: b.position)) {
-                            errorText = "无法开始播放"
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                if loaded && items.isEmpty {
+                    ErrorBanner(text: "这本书还没有书签")
+                        .padding(.top, 40)
+                }
+                ForEach(items) { b in
+                    Button {
+                        Haptic.tap()
+                        Task {
+                            if !(await PlayLauncher.play(bookId: bookId, chapterId: b.chapterId, position: b.position)) {
+                                errorText = "无法开始播放"
+                            }
                         }
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: "bookmark.fill")
+                                .foregroundColor(Theme.accent)
+                                .frame(width: 34, height: 34)
+                                .background(Theme.accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(b.chapterTitle ?? "章节")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(.primary)
+                                    .lineLimit(1)
+                                HStack(spacing: 6) {
+                                    Text(formatTime(b.position))
+                                        .font(.caption.weight(.semibold).monospacedDigit())
+                                        .foregroundColor(Theme.accent)
+                                    if let n = b.note, !n.isEmpty {
+                                        Text("· " + n)
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                            .lineLimit(2)
+                                    }
+                                }
+                            }
+                            Spacer()
+                            Image(systemName: "play.circle.fill")
+                                .font(.title3)
+                                .foregroundColor(Theme.accent)
+                        }
+                        .padding(12)
+                        .glassSurface(cornerRadius: 16)
                     }
-                } label: {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(b.chapterTitle ?? "章节")
-                            .foregroundColor(.primary)
-                            .lineLimit(1)
-                        HStack(spacing: 8) {
-                            Image(systemName: "bookmark.fill").foregroundColor(.orange)
-                            Text(formatTime(b.position))
-                            if let n = b.note, !n.isEmpty { Text("· " + n).lineLimit(2) }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button(role: .destructive) { deleteItem(b) } label: {
+                            Label("删除书签", systemImage: "trash")
                         }
-                        .font(.caption)
-                        .foregroundColor(.secondary)
                     }
                 }
             }
-            .onDelete { offsets in delete(offsets) }
+            .padding(16)
         }
-        .listStyle(.plain)
+        .background(PageBackdrop())
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
         .alert("出错了", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
@@ -97,13 +141,10 @@ struct BookmarkListView: View {
         .task { await load() }
     }
 
-    private func delete(_ offsets: IndexSet) {
-        let targets = offsets.map { items[$0] }
-        items.remove(atOffsets: offsets)
+    private func deleteItem(_ b: BookmarkItem) {
+        items.removeAll { $0.id == b.id }
         Task {
-            for t in targets {
-                _ = try? await APIClient.shared.raw("DELETE", "/api/bookmarks/\(t.id)")
-            }
+            _ = try? await APIClient.shared.raw("DELETE", "/api/bookmarks/\(b.id)")
         }
     }
 

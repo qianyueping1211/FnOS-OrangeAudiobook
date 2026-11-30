@@ -30,6 +30,26 @@ enum Theme {
     }
 }
 
+/// 方案 B 通用页面背景：深邃暗夜基底 + 顶部微弱暖橙流光（浅色模式自动回退系统柔和底色）
+struct PageBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Theme.canvas(scheme)
+            if scheme == .dark {
+                RadialGradient(
+                    colors: [Theme.accent.opacity(0.20), Color.clear],
+                    center: .topLeading,
+                    startRadius: 10,
+                    endRadius: 340
+                )
+            }
+        }
+        .ignoresSafeArea()
+    }
+}
+
 struct GlassSurfaceModifier: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     var cornerRadius: CGFloat = 18

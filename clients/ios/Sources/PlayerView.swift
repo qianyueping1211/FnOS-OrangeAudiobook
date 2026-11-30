@@ -69,11 +69,11 @@ struct PlayerView: View {
 
             Spacer(minLength: 4)
 
-            // 居中超大封面 / 120Hz 黑胶唱片
+            // 居中超大封面 / 网易云风格黑胶唱片
             if let book = player.book {
                 if visual == "vinyl" {
-                    VinylCover(url: coverFor(book, width: 800), playing: player.isPlaying, size: 280)
-                        .frame(height: 306)
+                    VinylCover(url: coverFor(book, width: 800), playing: player.isPlaying, size: 256)
+                        .frame(height: 332)
                 } else {
                     CoverView(url: coverFor(book, width: 800), corner: 22)
                         .frame(maxWidth: 312, maxHeight: 312)

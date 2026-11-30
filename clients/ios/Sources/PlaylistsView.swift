@@ -11,8 +11,9 @@ struct PlaylistsView: View {
         ScrollView {
             if loaded && lists.isEmpty {
                 ErrorBanner(text: "还没有书单，点右上角 + 新建一个")
+                    .padding(.top, 40)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16, alignment: .top)], spacing: 20) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 156), spacing: 14, alignment: .top)], spacing: 16) {
                 ForEach(lists) { p in
                     NavigationLink(value: PlaylistRoute(id: p.id)) { card(p) }
                         .buttonStyle(.plain)
@@ -20,6 +21,7 @@ struct PlaylistsView: View {
             }
             .padding(16)
         }
+        .background(PageBackdrop())
         .navigationTitle("书单")
         .navigationDestination(for: PlaylistRoute.self) { r in
             PlaylistDetailView(playlistId: r.id) { Task { await load() } }
@@ -31,7 +33,8 @@ struct PlaylistsView: View {
                     newTitle = ""
                     showNew = true
                 } label: {
-                    Image(systemName: "plus")
+                    Image(systemName: "plus.circle.fill")
+                        .foregroundColor(Theme.accent)
                 }
             }
         }
@@ -51,16 +54,32 @@ struct PlaylistsView: View {
     }
 
     private func card(_ p: Playlist) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            CoverView(url: p.books?.first.flatMap { coverFor($0, width: 300) }, corner: 14)
-            Text(p.title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundColor(.primary)
-                .lineLimit(1)
-            Text("\(p.count) 本书")
-                .font(.caption)
-                .foregroundColor(.secondary)
+        VStack(alignment: .leading, spacing: 8) {
+            CoverView(
+                url: p.books?.first.flatMap { coverFor($0, width: 320) },
+                corner: 14,
+                badge: "\(p.count) 本"
+            )
+            VStack(alignment: .leading, spacing: 2) {
+                Text(p.title)
+                    .font(.subheadline.weight(.bold))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+                if let d = p.description, !d.isEmpty {
+                    Text(d)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                } else {
+                    Text("\(p.count) 部有声书")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+            .padding(.horizontal, 2)
         }
+        .padding(10)
+        .glassSurface(cornerRadius: 18)
     }
 
     private func create() {
@@ -103,43 +122,133 @@ struct PlaylistDetailView: View {
         return q.isEmpty ? all : all.filter { $0.title.lowercased().contains(q) }
     }
 
+    private var heroCoverURL: URL? {
+        if let first = playlist?.entries.first {
+            if first.isSeries { return first.series?.cover }
+            if let b = first.book { return coverFor(b, width: 400) }
+        }
+        return playlist?.books?.first.flatMap { coverFor($0, width: 400) }
+    }
+
     var body: some View {
-        List {
+        ScrollView {
             if let p = playlist {
-                if let d = p.description, !d.isEmpty {
-                    Section { Text(d).foregroundColor(.secondary) }
-                }
-                Section(header: Text("共 \(p.entries.count) 项")) {
-                    if p.entries.isEmpty {
-                        VStack(spacing: 10) {
-                            Text("书单还是空的").foregroundColor(.secondary)
-                            Button("添加书籍") { showManage = true }.buttonStyle(.borderedProminent)
+                VStack(spacing: 16) {
+                    // 方案 B 书单头部卡片
+                    VStack(spacing: 12) {
+                        CoverView(url: heroCoverURL, corner: 16)
+                            .frame(width: 148, height: 148)
+                        Text(p.title)
+                            .font(.title2.bold())
+                            .multilineTextAlignment(.center)
+                        if let d = p.description, !d.isEmpty {
+                            Text(d)
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .multilineTextAlignment(.center)
                         }
-                        .frame(maxWidth: .infinity).padding(.vertical, 12)
+                        HStack(spacing: 10) {
+                            Text("共 \(p.entries.count) 项")
+                                .font(.caption.weight(.semibold))
+                                .foregroundColor(Theme.accent)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Theme.accent.opacity(0.16), in: Capsule())
+
+                            Button {
+                                Haptic.tap()
+                                showManage = true
+                            } label: {
+                                Label("管理内容", systemImage: "plus")
+                                    .font(.caption.weight(.bold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 14)
+                                    .padding(.vertical, 6)
+                                    .background(Theme.accent, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
                     }
-                    ForEach(shown) { it in
-                        if it.isSeries {
-                            NavigationLink(value: SeriesRoute(id: it.itemId)) {
-                                HStack(spacing: 12) {
-                                    CoverView(url: it.series?.cover, corner: 8).frame(width: 56, height: 56)
-                                    VStack(alignment: .leading, spacing: 3) {
-                                        Text(it.title).lineLimit(2)
-                                        Text("系列").font(.caption).foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity)
+                    .padding(18)
+                    .glassSurface(cornerRadius: 22)
+
+                    if p.entries.isEmpty {
+                        VStack(spacing: 12) {
+                            Text("书单还是空的").foregroundColor(.secondary)
+                            Button {
+                                showManage = true
+                            } label: {
+                                Text("添加书籍")
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundColor(.white)
+                                    .padding(.horizontal, 20)
+                                    .padding(.vertical, 10)
+                                    .background(Theme.accent, in: Capsule())
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 28)
+                        .glassSurface(cornerRadius: 18)
+                    } else {
+                        LazyVStack(spacing: 10) {
+                            ForEach(shown) { it in
+                                HStack(spacing: 10) {
+                                    if it.isSeries {
+                                        NavigationLink(value: SeriesRoute(id: it.itemId)) {
+                                            HStack(spacing: 12) {
+                                                CoverView(url: it.series?.cover, corner: 10)
+                                                    .frame(width: 56, height: 56)
+                                                VStack(alignment: .leading, spacing: 3) {
+                                                    Text(it.title)
+                                                        .font(.body.weight(.medium))
+                                                        .foregroundColor(.primary)
+                                                        .lineLimit(2)
+                                                    Text("系列")
+                                                        .font(.caption.weight(.medium))
+                                                        .foregroundColor(Theme.accent)
+                                                }
+                                                Spacer()
+                                                Image(systemName: "chevron.right")
+                                                    .font(.caption2)
+                                                    .foregroundColor(.secondary)
+                                            }
+                                        }
+                                        .buttonStyle(.plain)
+                                    } else if let b = it.book {
+                                        NavigationLink(value: BookRoute(id: b.id)) {
+                                            HStack(spacing: 12) {
+                                                BookRow(book: b)
+                                                Spacer()
+                                                Image(systemName: "chevron.right")
+                                                    .font(.caption2)
+                                                    .foregroundColor(.secondary)
+                                            }
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
+                                }
+                                .padding(12)
+                                .glassSurface(cornerRadius: 16)
+                                .contextMenu {
+                                    Button(role: .destructive) {
+                                        removeItem(it)
+                                    } label: {
+                                        Label("从书单移除", systemImage: "trash")
                                     }
                                 }
                             }
-                        } else if let b = it.book {
-                            NavigationLink(value: BookRoute(id: b.id)) { BookRow(book: b) }
                         }
                     }
-                    .onDelete { offsets in remove(offsets) }
                 }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
             } else {
-                HStack { Spacer(); ProgressView(); Spacer() }
-                    .listRowBackground(Color.clear)
+                HStack { Spacer(); ProgressView(); Spacer() }.padding(.top, 60)
             }
         }
-        .listStyle(.insetGrouped)
+        .background(AmbientGlowBackdrop(url: heroCoverURL))
         .navigationTitle(playlist?.title ?? "书单")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, prompt: "在书单中搜索")
@@ -222,10 +331,9 @@ struct PlaylistDetailView: View {
         }
     }
 
-    private func remove(_ offsets: IndexSet) {
+    private func removeItem(_ item: PlaylistItem) {
         guard let p = playlist else { return }
-        let removing = Set(offsets.map { shown[$0].id })
-        let keep = p.entries.filter { !removing.contains($0.id) }.map { $0.payload }
+        let keep = p.entries.filter { $0.id != item.id }.map { $0.payload }
         Task {
             do {
                 try await APIClient.shared.raw("PUT", "/api/playlists/\(playlistId)", body: ["items": keep])
@@ -329,7 +437,6 @@ struct AddToPlaylistSheet: View {
         busy = true
         Task {
             defer { busy = false }
-            // 列表接口只带前几本，这里取完整书单再追加
             guard let full = await APIClient.shared.fetch(Playlist.self, "/api/playlists/\(p.id)") else {
                 message = "读取书单失败"
                 return
@@ -342,6 +449,7 @@ struct AddToPlaylistSheet: View {
             items.append(["item_type": "book", "item_id": bookId])
             do {
                 try await APIClient.shared.raw("PUT", "/api/playlists/\(p.id)", body: ["items": items])
+                Haptic.done()
                 message = "已加入「\(p.title)」"
                 await load()
             } catch {
@@ -358,6 +466,7 @@ struct AddToPlaylistSheet: View {
             defer { busy = false }
             do {
                 try await APIClient.shared.raw("POST", "/api/playlists", body: ["title": t, "book_ids": [bookId]])
+                Haptic.done()
                 message = "已创建「\(t)」并加入"
                 newTitle = ""
                 await load()

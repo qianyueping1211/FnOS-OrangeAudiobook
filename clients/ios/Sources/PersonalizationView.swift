@@ -83,6 +83,8 @@ struct PersonalizationView: View {
                 Toggle("启用在线书籍", isOn: Binding(get: { settings.onlineBooks }, set: { settings.setOnlineBooks($0) }))
             }
         }
+        .scrollContentBackground(.hidden)
+        .background(PageBackdrop())
         .navigationTitle("个性化设置")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) { MiniPlayerBar() }

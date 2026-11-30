@@ -76,6 +76,7 @@ struct LibraryView: View {
 
     @StateObject private var model = LibraryModel()
     @EnvironmentObject private var settings: SettingsStore
+    @Environment(\.colorScheme) private var scheme
     @State private var libs: [LibraryInfo] = []
     @State private var series: [Series] = []
     @State private var query = ""
@@ -92,7 +93,12 @@ struct LibraryView: View {
         Group {
             if searching {
                 ScrollView { SearchResultsView(query: query.trimmingCharacters(in: .whitespaces)) }
-            } else if grid { gridBody } else { listBody }
+                    .background(PageBackdrop())
+            } else if grid {
+                gridBody
+            } else {
+                listBody
+            }
         }
         .navigationTitle("书架")
         .navigationDestination(for: BookRoute.self) { BookDetailView(bookId: $0.id) }
@@ -144,10 +150,45 @@ struct LibraryView: View {
     }
 
     @ViewBuilder
+    private var libraryChipBar: some View {
+        let visible = libs.filter { $0.libraryType != "source" }
+        if !visible.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 8) {
+                    libChip("全部书库", active: settings.libraryId == nil) { settings.setLibrary(nil) }
+                    ForEach(visible) { l in
+                        libChip(l.name, active: settings.libraryId == l.id) { settings.setLibrary(l.id) }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 6)
+            }
+        }
+    }
+
+    private func libChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            Haptic.tap()
+            action()
+        } label: {
+            Text(title)
+                .font(.caption.weight(active ? .bold : .medium))
+                .foregroundColor(active ? .white : .secondary)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 7)
+                .background(Capsule().fill(Theme.chipFill(scheme, active: active)))
+                .overlay(Capsule().stroke(active ? Color.clear : Theme.glassStroke(scheme), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    @ViewBuilder
     private var seriesRow: some View {
         if !series.isEmpty && query.trimmingCharacters(in: .whitespaces).isEmpty {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("系列").font(.headline).padding(.horizontal, 16)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("系列")
+                    .font(.title3.bold())
+                    .padding(.horizontal, 16)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 14) {
                         ForEach(series) { s in
@@ -155,7 +196,7 @@ struct LibraryView: View {
                                 BookCard(title: s.displayTitle,
                                          subtitle: s.author,
                                          cover: s.cover,
-                                         size: 120,
+                                         size: 122,
                                          badge: "\(s.books?.count ?? 0) 本",
                                          ratio: settings.coverRatio)
                             }
@@ -165,7 +206,7 @@ struct LibraryView: View {
                     .padding(.horizontal, 16)
                 }
             }
-            .padding(.top, 8)
+            .padding(.top, 10)
         }
     }
 
@@ -179,75 +220,73 @@ struct LibraryView: View {
 
     private var gridBody: some View {
         ScrollView {
-            libraryChipBar
-            seriesRow
-            banner
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: settings.gridMinWidth), spacing: 14, alignment: .top)], spacing: 18) {
-                ForEach(model.items) { b in
-                    NavigationLink(value: BookRoute(id: b.id)) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            CoverView(url: coverFor(b, width: 300), badge: settings.progressEnabled ? b.progressBadge : nil, online: b.libraryType == "source", ratio: settings.coverRatio)
-                            Text(b.displayTitle)
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundColor(.primary)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                            if let a = b.author, !a.isEmpty {
-                                Text(a).font(.caption).foregroundColor(.secondary).lineLimit(1)
+            VStack(alignment: .leading, spacing: 4) {
+                libraryChipBar
+                seriesRow
+                banner
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: settings.gridMinWidth), spacing: 14, alignment: .top)], spacing: 18) {
+                    ForEach(model.items) { b in
+                        NavigationLink(value: BookRoute(id: b.id)) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                CoverView(url: coverFor(b, width: 300), badge: settings.progressEnabled ? b.progressBadge : nil, online: b.libraryType == "source", ratio: settings.coverRatio)
+                                Text(b.displayTitle)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(.primary)
+                                    .lineLimit(2)
+                                    .multilineTextAlignment(.leading)
+                                if let a = b.author, !a.isEmpty {
+                                    Text(a).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                                }
                             }
                         }
+                        .buttonStyle(.plain)
+                        .onAppear { Task { await model.loadMoreIfNeeded(current: b) } }
                     }
-                    .buttonStyle(.plain)
-                    .onAppear { Task { await model.loadMoreIfNeeded(current: b) } }
                 }
+                .padding(16)
+                footer
             }
-            .padding(16)
-            footer
         }
+        .background(PageBackdrop())
     }
 
-    @ViewBuilder
-    private var libraryChipBar: some View {
-        let visible = libs.filter { $0.libraryType != "source" }
-        if !visible.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 8) {
-                    libChip("全部书库", active: settings.libraryId == nil) { settings.setLibrary(nil) }
-                    ForEach(visible) { l in
-                        libChip(l.name, active: settings.libraryId == l.id) { settings.setLibrary(l.id) }
+    private var listBody: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                libraryChipBar
+                seriesRow
+                banner
+                LazyVStack(spacing: 10) {
+                    ForEach(model.items) { b in
+                        NavigationLink(value: BookRoute(id: b.id)) {
+                            HStack(spacing: 12) {
+                                BookRow(book: b)
+                                Spacer(minLength: 4)
+                                if settings.progressEnabled, let badge = b.progressBadge {
+                                    Text(badge)
+                                        .font(.caption2.weight(.semibold).monospacedDigit())
+                                        .foregroundColor(badge == "已读" ? .green : Theme.accent)
+                                        .padding(.horizontal, 8)
+                                        .padding(.vertical, 3)
+                                        .background((badge == "已读" ? Color.green : Theme.accent).opacity(0.15), in: Capsule())
+                                }
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                            .padding(12)
+                            .glassSurface(cornerRadius: 16)
+                        }
+                        .buttonStyle(.plain)
+                        .onAppear { Task { await model.loadMoreIfNeeded(current: b) } }
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
+                footer
             }
+            .padding(.bottom, 16)
         }
-    }
-
-    private func libChip(_ title: String, active: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            Haptic.tap()
-            action()
-        } label: {
-            Text(title)
-                .font(.caption.weight(active ? .bold : .medium))
-                .foregroundColor(active ? .white : .secondary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(Capsule().fill(active ? Theme.accent : Color(.secondarySystemFill)))
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var listBody: some View {
-        List {
-            seriesRow.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-            banner.listRowBackground(Color.clear)
-            ForEach(model.items) { b in
-                NavigationLink(value: BookRoute(id: b.id)) { BookRow(book: b) }
-                    .onAppear { Task { await model.loadMoreIfNeeded(current: b) } }
-            }
-            footer.listRowBackground(Color.clear)
-        }
-        .listStyle(.plain)
+        .background(PageBackdrop())
     }
 }

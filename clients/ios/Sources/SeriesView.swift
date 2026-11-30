@@ -16,7 +16,7 @@ struct Series: Decodable, Identifiable, Hashable {
     var cover: URL? { APIClient.shared.coverURL(coverUrl, libraryId: libraryId, bookId: nil, width: 400) }
 }
 
-/// 系列详情：和网页端一致，展示系列信息和其中的书籍。
+/// 系列详情：方案 B 流光头图 + 毛玻璃简介卡 + 书籍网格。
 struct SeriesDetailView: View {
     let seriesId: String
     @EnvironmentObject private var settings: SettingsStore
@@ -24,44 +24,72 @@ struct SeriesDetailView: View {
     @State private var loading = true
     @State private var expanded = false
 
+    private var heroURL: URL? {
+        series?.cover ?? series?.books?.first.flatMap { coverFor($0, width: 600) }
+    }
+
     var body: some View {
         ScrollView {
             if let s = series {
-                VStack(spacing: 12) {
-                    CoverView(url: s.cover ?? s.books?.first.flatMap { coverFor($0, width: 600) }, corner: 14, ratio: settings.coverRatio)
-                        .frame(width: 180)
-                        .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
-                    Text(s.displayTitle).font(.title2.bold()).multilineTextAlignment(.center)
-                    let credit = [s.author, s.narrator].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-                    if !credit.isEmpty { Text(credit).font(.subheadline).foregroundColor(.secondary) }
-                    if let d = s.description, !d.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(d).font(.subheadline).foregroundColor(.secondary).lineLimit(expanded ? nil : 3)
-                            Button(expanded ? "收起" : "更多") { expanded.toggle() }.font(.subheadline)
+                VStack(spacing: 16) {
+                    VStack(spacing: 12) {
+                        CoverView(url: heroURL, corner: 16, ratio: settings.coverRatio)
+                            .frame(width: 172)
+                            .shadow(color: .black.opacity(0.35), radius: 18, y: 10)
+                        Text(s.displayTitle)
+                            .font(.title2.bold())
+                            .multilineTextAlignment(.center)
+                        let credit = [s.author, s.narrator].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+                        if !credit.isEmpty {
+                            Text(credit).font(.subheadline).foregroundColor(.secondary)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                }
-                .padding(16)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: settings.gridMinWidth), spacing: 14, alignment: .top)], spacing: 18) {
-                    ForEach(s.books ?? []) { b in
-                        NavigationLink(value: BookRoute(id: b.id)) {
+                        if let d = s.description, !d.isEmpty {
                             VStack(alignment: .leading, spacing: 6) {
-                                CoverView(url: coverFor(b, width: 300), badge: settings.progressEnabled ? b.progressBadge : nil, ratio: settings.coverRatio)
-                                Text(b.displayTitle).font(.subheadline.weight(.medium)).foregroundColor(.primary).lineLimit(2)
-                                    .multilineTextAlignment(.leading)
+                                Text(d)
+                                    .font(.subheadline)
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(expanded ? nil : 3)
+                                Button {
+                                    withAnimation(.easeInOut(duration: 0.2)) { expanded.toggle() }
+                                } label: {
+                                    Text(expanded ? "收起简介" : "展开全部 ›")
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundColor(Theme.accent)
+                                }
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(14)
+                            .glassSurface(cornerRadius: 16)
                         }
-                        .buttonStyle(.plain)
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.top, 10)
+
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: settings.gridMinWidth), spacing: 14, alignment: .top)], spacing: 18) {
+                        ForEach(s.books ?? []) { b in
+                            NavigationLink(value: BookRoute(id: b.id)) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    CoverView(url: coverFor(b, width: 300), badge: settings.progressEnabled ? b.progressBadge : nil, ratio: settings.coverRatio)
+                                    Text(b.displayTitle)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundColor(.primary)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.leading)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 24)
                 }
-                .padding(.horizontal, 16)
             } else if loading {
-                ProgressView().padding(.top, 40)
+                ProgressView().padding(.top, 60)
             } else {
                 ErrorBanner(text: "加载失败，请返回重试")
             }
         }
+        .background(AmbientGlowBackdrop(url: heroURL))
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) { MiniPlayerBar() }
         .task {

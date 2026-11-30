@@ -7,72 +7,113 @@ struct MineView: View {
     @State private var favCount: Int?
 
     var body: some View {
-        List {
-            Section {
+        ScrollView {
+            VStack(spacing: 16) {
+                // 方案 B 毛玻璃账号名片卡
                 HStack(spacing: 14) {
-                    Image(systemName: "person.crop.circle.fill")
-                        .font(.system(size: 52))
-                        .foregroundColor(.orange)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(auth.username).font(.headline)
+                    ZStack {
+                        Circle()
+                            .fill(Theme.accent.opacity(0.20))
+                            .frame(width: 58, height: 58)
+                            .overlay(Circle().stroke(Theme.accent.opacity(0.45), lineWidth: 1))
+                        Text(String(auth.username.prefix(1)).uppercased())
+                            .font(.title2.bold())
+                            .foregroundColor(Theme.accent)
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(auth.username.isEmpty ? "听书用户" : auth.username)
+                            .font(.title3.bold())
                         Text(auth.server)
-                            .font(.footnote)
+                            .font(.caption)
                             .foregroundColor(.secondary)
                             .lineLimit(1)
                     }
-                }
-                .padding(.vertical, 6)
-            }
-
-            Section(header: Text("我的内容")) {
-                NavigationLink {
-                    HistoryView()
-                } label: {
-                    row("clock.fill", .purple, "我的历史", summary?.text ?? "最近收听的书和章节")
-                }
-                NavigationLink {
-                    BookmarkBooksView()
-                } label: {
-                    row("bookmark.fill", .orange, "我的书签", "按书籍查看保存的位置和备注")
-                }
-                NavigationLink {
-                    FavoritesView()
-                } label: {
-                    row("heart.fill", .red, "我的收藏", favCount.map { "收藏夹里有 \($0) 部作品" } ?? "收藏的作品")
-                }
-            }
-
-            Section(header: Text("设置")) {
-                NavigationLink {
-                    PersonalizationView()
-                } label: {
-                    row("slider.horizontal.3", .blue, "个性化设置", "主题、书架、播放偏好")
-                }
-            }
-
-            Section(header: Text("关于")) {
-                HStack {
-                    Text("服务器")
                     Spacer()
-                    Text(auth.server).foregroundColor(.secondary).lineLimit(1)
                 }
-                HStack {
-                    Text("App 版本")
-                    Spacer()
-                    Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-")
+                .padding(16)
+                .glassSurface(cornerRadius: 20)
+
+                // 我的内容
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("我的内容")
+                        .font(.caption.weight(.bold))
                         .foregroundColor(.secondary)
+                        .padding(.horizontal, 6)
+                    VStack(spacing: 0) {
+                        NavigationLink { HistoryView() } label: {
+                            row("clock.fill", .purple, "我的历史", summary?.text ?? "最近收听的书和章节")
+                        }
+                        Divider().opacity(0.18).padding(.leading, 56)
+                        NavigationLink { BookmarkBooksView() } label: {
+                            row("bookmark.fill", Theme.accent, "我的书签", "按书籍查看保存的位置和备注")
+                        }
+                        Divider().opacity(0.18).padding(.leading, 56)
+                        NavigationLink { FavoritesView() } label: {
+                            row("heart.fill", .red, "我的收藏", favCount.map { "收藏夹里有 \($0) 部作品" } ?? "收藏的作品")
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .glassSurface(cornerRadius: 18)
                 }
-            }
 
-            Section {
-                Button(role: .destructive) {
+                // 设置
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("偏好设置")
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 6)
+                    NavigationLink { PersonalizationView() } label: {
+                        row("slider.horizontal.3", .blue, "个性化设置", "主题、书架、播放偏好")
+                    }
+                    .buttonStyle(.plain)
+                    .glassSurface(cornerRadius: 18)
+                }
+
+                // 关于
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("关于")
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 6)
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text("服务器").font(.subheadline)
+                            Spacer()
+                            Text(auth.server).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 13)
+                        Divider().opacity(0.18).padding(.leading, 16)
+                        HStack {
+                            Text("App 版本").font(.subheadline)
+                            Spacer()
+                            Text(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-")
+                                .font(.caption.monospacedDigit())
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 13)
+                    }
+                    .glassSurface(cornerRadius: 18)
+                }
+
+                // 退出登录
+                Button {
                     confirmLogout = true
                 } label: {
-                    HStack { Spacer(); Text("退出登录"); Spacer() }
+                    Text("退出登录")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundColor(.red)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 14)
+                        .glassSurface(cornerRadius: 16)
                 }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
             }
+            .padding(16)
         }
-        .listStyle(.insetGrouped)
+        .background(PageBackdrop())
         .navigationTitle("设置")
         .navigationDestination(for: BookRoute.self) { BookDetailView(bookId: $0.id) }
         .safeAreaInset(edge: .bottom) { MiniPlayerBar() }
@@ -90,13 +131,25 @@ struct MineView: View {
         HStack(spacing: 12) {
             Image(systemName: icon)
                 .foregroundColor(color)
-                .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(color.opacity(0.15)))
+                .frame(width: 34, height: 34)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(color.opacity(0.16)))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                Text(sub).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(.primary)
+                Text(sub)
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
             }
+            Spacer()
+            Image(systemName: "chevron.right")
+                .font(.caption2)
+                .foregroundColor(.secondary)
         }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
     }
 }
 
@@ -107,15 +160,30 @@ struct FavoritesView: View {
     @State private var loaded = false
 
     var body: some View {
-        List {
-            if loaded && books.isEmpty {
-                ErrorBanner(text: "还没有收藏的书").listRowBackground(Color.clear)
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                if loaded && books.isEmpty {
+                    ErrorBanner(text: "还没有收藏的书")
+                        .padding(.top, 40)
+                }
+                ForEach(books) { b in
+                    NavigationLink(value: BookRoute(id: b.id)) {
+                        HStack(spacing: 12) {
+                            BookRow(book: b)
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(12)
+                        .glassSurface(cornerRadius: 16)
+                    }
+                    .buttonStyle(.plain)
+                }
             }
-            ForEach(books) { b in
-                NavigationLink(value: BookRoute(id: b.id)) { BookRow(book: b) }
-            }
+            .padding(16)
         }
-        .listStyle(.plain)
+        .background(PageBackdrop())
         .navigationTitle("我的收藏")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) { MiniPlayerBar() }
@@ -136,39 +204,70 @@ struct HistoryView: View {
     @State private var confirmClear = false
 
     var body: some View {
-        List {
-            if let s = summary {
-                Section { Text(s.text).font(.footnote).foregroundColor(.secondary) }
-            }
-            if loaded && items.isEmpty {
-                ErrorBanner(text: "还没有收听记录").listRowBackground(Color.clear)
-            }
-            ForEach(items) { it in
-                NavigationLink(value: BookRoute(id: it.bookId)) {
-                    HStack(spacing: 12) {
-                        CoverView(url: APIClient.shared.coverURL(it.coverUrl, libraryId: it.libraryId, bookId: it.bookId, width: 200), corner: 8)
-                            .frame(width: 56, height: 56)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(it.bookTitle ?? "未命名").lineLimit(2)
-                            HStack(spacing: 6) {
-                                if let c = it.chapterTitle, !c.isEmpty { Text(c).lineLimit(1) }
-                                if let p = it.position, p > 0 { Text("· " + formatTime(p)) }
-                            }
-                            .font(.caption)
+        ScrollView {
+            LazyVStack(spacing: 10) {
+                if let s = summary {
+                    HStack(spacing: 8) {
+                        Image(systemName: "waveform")
+                            .foregroundColor(Theme.accent)
+                        Text(s.text)
+                            .font(.caption.weight(.medium))
                             .foregroundColor(.secondary)
+                        Spacer()
+                    }
+                    .padding(12)
+                    .glassSurface(cornerRadius: 14)
+                }
+                if loaded && items.isEmpty {
+                    ErrorBanner(text: "还没有收听记录")
+                        .padding(.top, 40)
+                }
+                ForEach(items) { it in
+                    NavigationLink(value: BookRoute(id: it.bookId)) {
+                        HStack(spacing: 12) {
+                            CoverView(url: APIClient.shared.coverURL(it.coverUrl, libraryId: it.libraryId, bookId: it.bookId, width: 200), corner: 10)
+                                .frame(width: 56, height: 56)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(it.bookTitle ?? "未命名")
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundColor(.primary)
+                                    .lineLimit(2)
+                                HStack(spacing: 6) {
+                                    if let c = it.chapterTitle, !c.isEmpty { Text(c).lineLimit(1) }
+                                    if let p = it.position, p > 0 {
+                                        Text("· " + formatTime(p))
+                                            .foregroundColor(Theme.accent)
+                                    }
+                                }
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(12)
+                        .glassSurface(cornerRadius: 16)
+                    }
+                    .buttonStyle(.plain)
+                    .contextMenu {
+                        Button(role: .destructive) { removeItem(it) } label: {
+                            Label("删除这条记录", systemImage: "trash")
                         }
                     }
                 }
             }
-            .onDelete { offsets in remove(offsets) }
+            .padding(16)
         }
-        .listStyle(.plain)
+        .background(PageBackdrop())
         .navigationTitle("收听历史")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if !items.isEmpty {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("清空") { confirmClear = true }
+                        .foregroundColor(Theme.accent)
                 }
             }
         }
@@ -181,11 +280,10 @@ struct HistoryView: View {
         .task { await load() }
     }
 
-    private func remove(_ offsets: IndexSet) {
-        let ids = offsets.map { items[$0].bookId }
-        items.remove(atOffsets: offsets)
+    private func removeItem(_ item: RecentItem) {
+        items.removeAll { $0.bookId == item.bookId }
         Task {
-            _ = try? await APIClient.shared.raw("POST", "/api/progress/recent/delete", body: ["book_ids": ids])
+            _ = try? await APIClient.shared.raw("POST", "/api/progress/recent/delete", body: ["book_ids": [item.bookId]])
             summary = await APIClient.shared.fetch(HistorySummary.self, "/api/history/summary")
         }
     }

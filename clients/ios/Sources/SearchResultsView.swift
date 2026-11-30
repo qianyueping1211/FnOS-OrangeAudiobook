@@ -27,6 +27,16 @@ struct OnlineBookItem: Decodable, Identifiable, Hashable {
         coverUrl = try? c.decode(String.self, forKey: .coverUrl)
         intro = try? c.decode(String.self, forKey: .intro)
     }
+
+    /// 去重拼接作者与演播者，避免出现「米小圈 · 米小圈」重复
+    var creditText: String {
+        let a = (author ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let n = (narrator ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !a.isEmpty && !n.isEmpty && a != n {
+            return "\(a) · \(n)"
+        }
+        return !a.isEmpty ? a : n
+    }
 }
 
 struct BookSource: Decodable { let id: String; let name: String?; let bookSource: Bool? }
@@ -34,10 +44,11 @@ struct SourcesResponse: Decodable { let sources: [BookSource]? }
 struct OnlineSearchResponse: Decodable { let items: [OnlineBookItem]? }
 struct ImportResponse: Decodable { let bookId: String? }
 
-/// 搜索结果：和网页「搜索」页一致——按书名匹配，可按书库 / 标签筛选，开启「在线书籍」后同时检索在线书源。
+/// 搜索结果：方案 B 玻璃卡片 + 橙色胶囊切换 + 作者/演播去重 + 结果计数
 struct SearchResultsView: View {
     let query: String
     @EnvironmentObject private var settings: SettingsStore
+    @Environment(\.colorScheme) private var scheme
 
     @State private var local: [Book] = []
     @State private var localBusy = false
@@ -59,65 +70,170 @@ struct SearchResultsView: View {
     private var showOnline: Bool { settings.onlineBooks && mode != 1 }
 
     var body: some View {
-        LazyVStack(alignment: .leading, spacing: 12) {
+        LazyVStack(alignment: .leading, spacing: 14) {
+            // 方案 B 自定义胶囊分段栏（替代沉闷的原生灰色 SegmentedPicker）
             if settings.onlineBooks {
-                Picker("来源", selection: $mode) {
-                    Text("全部").tag(0)
-                    Text("书架").tag(1)
-                    Text("在线").tag(2)
+                HStack(spacing: 8) {
+                    modePill("全部", index: 0)
+                    modePill("书架\(local.isEmpty ? "" : " (\(local.count))")", index: 1)
+                    modePill("在线\(online.isEmpty ? "" : " (\(online.count))")", index: 2)
                 }
-                .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
             }
+
             if showLocal { filterBar }
-            if showLocal { Text("本地书架").font(.headline).padding(.horizontal, 16) }
-            if showLocal && localBusy && local.isEmpty {
-                HStack { Spacer(); ProgressView(); Spacer() }.padding(.top, 12)
-            } else if showLocal && local.isEmpty {
-                ErrorBanner(text: "没有找到相关书籍").padding(.horizontal, 16)
-            }
-            ForEach(showLocal ? local : []) { b in
-                NavigationLink(value: BookRoute(id: b.id)) {
-                    BookRow(book: b).padding(.horizontal, 16)
+
+            if showLocal {
+                sectionTitle("本地书架", count: local.count, busy: localBusy)
+                if localBusy && local.isEmpty {
+                    HStack { Spacer(); ProgressView().tint(Theme.accent); Spacer() }.padding(.vertical, 16)
+                } else if local.isEmpty {
+                    ErrorBanner(text: "本地书架没有匹配结果").padding(.horizontal, 16)
+                } else {
+                    ForEach(local) { b in
+                        NavigationLink(value: BookRoute(id: b.id)) {
+                            HStack(spacing: 12) {
+                                CoverView(url: coverFor(b, width: 200), corner: 10)
+                                    .frame(width: 58, height: 58)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(b.displayTitle)
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundColor(.primary)
+                                        .lineLimit(2)
+                                    let sub = [b.author, b.narrator]
+                                        .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                                        .filter { !$0.isEmpty }
+                                    let dedup = sub.count == 2 && sub[0] == sub[1] ? [sub[0]] : sub
+                                    if !dedup.isEmpty {
+                                        Text(dedup.joined(separator: " · "))
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                            .lineLimit(1)
+                                    }
+                                }
+                                Spacer(minLength: 4)
+                                if let badge = b.progressBadge {
+                                    Text(badge)
+                                        .font(.caption2.weight(.semibold).monospacedDigit())
+                                        .foregroundColor(badge == "已读" ? .green : Theme.accent)
+                                        .padding(.horizontal, 7)
+                                        .padding(.vertical, 3)
+                                        .background((badge == "已读" ? Color.green : Theme.accent).opacity(0.15), in: Capsule())
+                                }
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2)
+                                    .foregroundColor(.secondary)
+                            }
+                            .padding(12)
+                            .glassSurface(cornerRadius: 16)
+                            .padding(.horizontal, 16)
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
-                .buttonStyle(.plain)
             }
 
             if showOnline {
-                Text("在线书源").font(.headline).padding(.horizontal, 16).padding(.top, 8)
+                sectionTitle("在线书源", count: online.count, busy: onlineBusy)
+                    .padding(.top, showLocal ? 6 : 0)
                 if onlineBusy {
-                    HStack { Spacer(); ProgressView(); Spacer() }
+                    HStack { Spacer(); ProgressView().tint(Theme.accent); Spacer() }.padding(.vertical, 16)
                 } else if online.isEmpty {
-                    ErrorBanner(text: onlineError.isEmpty ? "没有在线结果" : onlineError).padding(.horizontal, 16)
-                }
-                ForEach(online) { item in
-                    Button {
-                        Task { await open(item) }
-                    } label: {
-                        HStack(spacing: 12) {
-                            CoverView(url: item.coverUrl.flatMap { URL(string: $0) }, corner: 8)
-                                .frame(width: 56, height: 56)
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(item.title ?? "未命名").font(.body).foregroundColor(.primary).lineLimit(2)
-                                Text([item.author, item.narrator].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                                    .font(.caption).foregroundColor(.secondary).lineLimit(1)
+                    ErrorBanner(text: onlineError.isEmpty ? "没有找到在线书源结果" : onlineError).padding(.horizontal, 16)
+                } else {
+                    ForEach(online) { item in
+                        Button {
+                            Haptic.tap()
+                            Task { await open(item) }
+                        } label: {
+                            HStack(spacing: 12) {
+                                CoverView(url: item.coverUrl.flatMap { URL(string: $0) }, corner: 10)
+                                    .frame(width: 58, height: 58)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(item.title ?? "未命名")
+                                        .font(.subheadline.weight(.semibold))
+                                        .foregroundColor(.primary)
+                                        .lineLimit(2)
+                                        .multilineTextAlignment(.leading)
+                                    HStack(spacing: 6) {
+                                        Text("在线")
+                                            .font(.system(size: 10, weight: .bold))
+                                            .foregroundColor(Theme.accent)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Theme.accent.opacity(0.16), in: Capsule())
+                                        if !item.creditText.isEmpty {
+                                            Text(item.creditText)
+                                                .font(.caption)
+                                                .foregroundColor(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                    }
+                                }
+                                Spacer(minLength: 4)
+                                if openingId == item.id {
+                                    ProgressView().tint(Theme.accent)
+                                } else {
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary)
+                                }
                             }
-                            Spacer()
-                            if openingId == item.id { ProgressView() }
+                            .padding(12)
+                            .glassSurface(cornerRadius: 16)
+                            .padding(.horizontal, 16)
                         }
-                        .padding(.horizontal, 16)
+                        .buttonStyle(.plain)
+                        .disabled(!openingId.isEmpty)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(!openingId.isEmpty)
                 }
             }
         }
-        .padding(.vertical, 8)
+        .padding(.top, 8)
+        .padding(.bottom, 28)
         .navigationDestination(isPresented: $showOpened) {
             if let b = openedBook { BookDetailView(bookId: b.id) }
         }
         .task { await loadFilters() }
         .task(id: key) { await runSearch() }
+    }
+
+    private func modePill(_ title: String, index: Int) -> some View {
+        let active = (mode == index)
+        return Button {
+            Haptic.tap()
+            withAnimation(.easeInOut(duration: 0.18)) { mode = index }
+        } label: {
+            Text(title)
+                .font(.caption.weight(active ? .bold : .medium))
+                .foregroundColor(active ? .white : .secondary)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 9)
+                .background(Theme.chipFill(scheme, active: active), in: Capsule())
+                .overlay(Capsule().stroke(active ? Color.clear : Theme.glassStroke(scheme), lineWidth: 1))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func sectionTitle(_ title: String, count: Int, busy: Bool) -> some View {
+        HStack(spacing: 6) {
+            Text(title)
+                .font(.subheadline.weight(.bold))
+                .foregroundColor(.primary)
+            if count > 0 {
+                Text("\(count)")
+                    .font(.caption2.weight(.bold).monospacedDigit())
+                    .foregroundColor(.secondary)
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 2)
+                    .background(Theme.glassFill(scheme), in: Capsule())
+            }
+            if busy {
+                ProgressView().scaleEffect(0.7).tint(Theme.accent)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 16)
     }
 
     private var filterBar: some View {
@@ -145,10 +261,12 @@ struct SearchResultsView: View {
             Text(text).lineLimit(1)
             Image(systemName: "chevron.down").font(.caption2)
         }
-        .font(.subheadline)
-        .padding(.horizontal, 12).padding(.vertical, 6)
-        .background(active ? Color.orange : Color(.secondarySystemFill), in: Capsule())
-        .foregroundColor(active ? .white : .primary)
+        .font(.caption.weight(active ? .bold : .medium))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(Theme.chipFill(scheme, active: active), in: Capsule())
+        .overlay(Capsule().stroke(active ? Color.clear : Theme.glassStroke(scheme), lineWidth: 1))
+        .foregroundColor(active ? .white : .secondary)
     }
 
     private func loadFilters() async {
@@ -230,7 +348,6 @@ struct SearchResultsView: View {
         }
     }
 }
-
 
 /// 在线书源检索和导入（搜索页、书单管理共用）
 enum OnlineSearcher {

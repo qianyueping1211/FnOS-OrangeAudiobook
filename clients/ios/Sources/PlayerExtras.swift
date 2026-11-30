@@ -1,64 +1,144 @@
 import SwiftUI
 
-// MARK: - 黑胶唱片（120Hz TimelineView 丝滑低耗电版）
+// MARK: - 网易云风格黑胶唱片（外层磨砂光环 + 顶部居中弯折唱臂 + 120Hz 丝滑旋转）
 
-/// 圆形封面的黑胶唱片，播放时转动、落针；使用 TimelineView 替代高频 Timer，更流畅省电。
+/// 拟真弯折唱臂路径（从顶部中心轴出发，平滑弯折落到黑胶外圈纹路）
+private struct TonearmPath: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let start = CGPoint(x: rect.midX, y: rect.minY + 10)
+        let bend = CGPoint(x: rect.midX + rect.width * 0.14, y: rect.height * 0.58)
+        let tip = CGPoint(x: rect.midX + rect.width * 0.42, y: rect.height * 0.88)
+        p.move(to: start)
+        p.addQuadCurve(to: bend, control: CGPoint(x: rect.midX + rect.width * 0.04, y: rect.height * 0.36))
+        p.addLine(to: tip)
+        return p
+    }
+}
+
+/// 网易云风格黑胶唱片与唱针；使用 TimelineView 驱动 120Hz 丝滑旋转。
 struct VinylCover: View {
     let url: URL?
     let playing: Bool
-    var size: CGFloat = 280
+    var size: CGFloat = 264
 
     @State private var accumulated: Double = 0
     @State private var lastDate: Date? = nil
 
+    private var ringSize: CGFloat { size + 24 }
+    private var armTopOffset: CGFloat { -(ringSize * 0.5 + 34) }
+
     var body: some View {
         TimelineView(.animation(paused: !playing)) { context in
             let angle = currentAngle(at: context.date)
-            ZStack {
+            ZStack(alignment: .center) {
+                // 1. 外层半透明磨砂托盘环（网易云标志性光环）
+                Circle()
+                    .fill(Color.white.opacity(0.07))
+                    .overlay(
+                        Circle().stroke(Color.white.opacity(0.09), lineWidth: 1)
+                    )
+                    .frame(width: ringSize, height: ringSize)
+
+                // 2. 旋转的黑胶唱片 + 大尺寸圆形封面
                 ZStack {
-                    Circle().fill(Color(white: 0.07))
-                    ForEach(0..<7, id: \.self) { i in
+                    // 黑胶基底
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [Color(white: 0.13), Color(white: 0.04), Color(white: 0.09), Color(white: 0.03)],
+                                center: .center,
+                                startRadius: size * 0.30,
+                                endRadius: size * 0.50
+                            )
+                        )
+
+                    // 细腻同心音轨纹路
+                    ForEach(0..<10, id: \.self) { i in
                         Circle()
-                            .stroke(Color.white.opacity(0.06), lineWidth: 1)
-                            .padding(CGFloat(10 + i * 9))
+                            .stroke(Color.white.opacity(i % 2 == 0 ? 0.045 : 0.02), lineWidth: 0.8)
+                            .padding(CGFloat(6 + i * 4.5))
                     }
+
+                    // 唱片斜向金属光泽反光
                     Circle()
                         .fill(
                             AngularGradient(
-                                colors: [.clear, Color.white.opacity(0.11), .clear, Color.white.opacity(0.11), .clear],
-                                center: .center
+                                colors: [
+                                    .clear, Color.white.opacity(0.13), .clear,
+                                    .clear, Color.white.opacity(0.10), .clear
+                                ],
+                                center: .center,
+                                angle: .degrees(-35)
                             )
                         )
-                    Color(.secondarySystemFill)
+
+                    // 外圈高光描边
+                    Circle()
+                        .stroke(Color.black.opacity(0.75), lineWidth: 2)
+
+                    // 居中大封面（占比 64%，清晰完整无遮挡黑点）
+                    Color(white: 0.12)
                         .overlay(CachedCoverImage(url: url))
-                        .frame(width: size * 0.56, height: size * 0.56)
+                        .frame(width: size * 0.64, height: size * 0.64)
                         .clipShape(Circle())
-                    Circle().fill(Color.black).frame(width: size * 0.04, height: size * 0.04)
+                        .overlay(
+                            Circle().stroke(Color.black.opacity(0.55), lineWidth: 2.5)
+                        )
                 }
                 .frame(width: size, height: size)
                 .drawingGroup()
                 .rotationEffect(.degrees(angle))
-                .shadow(color: .black.opacity(0.45), radius: 22, y: 12)
+                .shadow(color: .black.opacity(0.55), radius: 24, y: 12)
 
-                // 唱针
+                // 3. 顶部居中弯折唱臂（落针/抬针围绕顶部白圆轴平滑旋转）
                 ZStack(alignment: .top) {
-                    Capsule()
-                        .fill(Color.white.opacity(0.92))
-                        .frame(width: 5, height: size * 0.5)
-                    Circle().fill(Color.white).frame(width: 18, height: 18)
+                    // 弯折白色唱杆
+                    TonearmPath()
+                        .stroke(
+                            Color.white.opacity(0.95),
+                            style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round)
+                        )
+                        .shadow(color: .black.opacity(0.42), radius: 6, y: 4)
+
+                    // 唱头（矩形带质感细线，精准落在唱臂末端）
+                    RoundedRectangle(cornerRadius: 4, style: .continuous)
+                        .fill(Color.white)
+                        .frame(width: 14, height: 24)
+                        .overlay(
+                            VStack(spacing: 3) {
+                                Capsule().fill(Color.black.opacity(0.22)).frame(width: 8, height: 1.5)
+                                Capsule().fill(Color.black.opacity(0.22)).frame(width: 8, height: 1.5)
+                            }
+                        )
+                        .rotationEffect(.degrees(-42))
+                        .offset(x: 42, y: 100)
+                        .shadow(color: .black.opacity(0.45), radius: 4, y: 2)
+
+                    // 顶部中心金属转轴
+                    ZStack {
+                        Circle()
+                            .fill(Color.white)
+                            .frame(width: 22, height: 22)
+                            .shadow(color: .black.opacity(0.45), radius: 6, y: 2)
+                        Circle()
+                            .fill(Color(white: 0.78))
+                            .frame(width: 9, height: 9)
+                    }
                 }
-                .frame(width: 18, height: size * 0.5, alignment: .top)
-                .rotationEffect(.degrees(playing ? 24 : -4), anchor: .top)
-                .animation(.easeInOut(duration: 0.45), value: playing)
-                .offset(x: size * 0.42, y: -size * 0.5)
+                .frame(width: 112, height: 122, alignment: .top)
+                .rotationEffect(.degrees(playing ? 0 : -26), anchor: UnitPoint(x: 0.5, y: 0.09))
+                .animation(.spring(response: 0.55, dampingFraction: 0.80), value: playing)
+                .offset(x: 0, y: armTopOffset + 61)
             }
-            .frame(width: size, height: size)
+            .padding(.top, 46)
+            .frame(width: ringSize, height: ringSize + 46)
         }
         .onChange(of: playing) { isNowPlaying in
             if isNowPlaying {
                 lastDate = Date()
             } else if let start = lastDate {
-                accumulated = (accumulated + Date().timeIntervalSince(start) * 36.0).truncatingRemainder(dividingBy: 360)
+                accumulated = (accumulated + Date().timeIntervalSince(start) * 28.0).truncatingRemainder(dividingBy: 360)
                 lastDate = nil
             }
         }
@@ -69,7 +149,7 @@ struct VinylCover: View {
 
     private func currentAngle(at date: Date) -> Double {
         guard playing, let start = lastDate else { return accumulated }
-        return (accumulated + max(0, date.timeIntervalSince(start)) * 36.0).truncatingRemainder(dividingBy: 360)
+        return (accumulated + max(0, date.timeIntervalSince(start)) * 28.0).truncatingRemainder(dividingBy: 360)
     }
 }
 
