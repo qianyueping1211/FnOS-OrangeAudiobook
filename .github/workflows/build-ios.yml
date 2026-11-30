@@ -51,7 +51,9 @@ jobs:
         run: |
           mkdir -p Payload
           cp -R build/App.xcarchive/Products/Applications/OrangeAudiobook.app Payload/
-          zip -qr OrangeAudiobook.ipa Payload
+          # 和 Xcode 导出 IPA 同样的压缩方式（ditto），签名工具兼容性最好
+          ditto -c -k --norsrc --noextattr --noqtn --keepParent Payload OrangeAudiobook.ipa
+          unzip -l OrangeAudiobook.ipa | head -20
           ls -lh OrangeAudiobook.ipa
 
       - name: Show errors on failure
