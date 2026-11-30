@@ -217,11 +217,7 @@ struct LibraryView: View {
                         NavigationLink(value: BookRoute(id: b.id)) {
                             VStack(alignment: .leading, spacing: 6) {
                                 CoverView(url: coverFor(b, width: 300), badge: settings.progressEnabled ? b.progressBadge : nil, online: b.libraryType == "source", ratio: settings.coverRatio)
-                                Text(b.displayTitle)
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundColor(.primary)
-                                    .lineLimit(2)
-                                    .multilineTextAlignment(.leading)
+                                MarqueeText(text: b.displayTitle, font: .subheadline.weight(.semibold), color: .primary)
                                 if let a = b.author, !a.isEmpty {
                                     Text(a).font(.caption).foregroundColor(.secondary).lineLimit(1)
                                 }

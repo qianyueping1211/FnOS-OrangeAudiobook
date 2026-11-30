@@ -344,7 +344,8 @@ export struct HomeView {
             .fontWeight(FontWeight.Bold)
             .fontColor(DSColor.TEXT_PRIMARY)
             .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .textOverflow({ overflow: TextOverflow.MARQUEE })
+            .width('100%')
 
           if (item.chapter_title && item.chapter_title.length > 0) {
             Text(item.chapter_title)
@@ -463,7 +464,7 @@ export struct HomeView {
               CoverView({
                 url: APIClient.getInstance().coverURL(item.cover_url, item.library_id, item.book_id, 300),
                 corner: DSRadius.COVER_MD,
-                coverSize: 128,
+                coverSize: 132,
                 aspect: this.aspect()
               })
                 .shadow({ radius: 10, color: '#44000000', offsetY: 4 })
@@ -471,22 +472,23 @@ export struct HomeView {
                 .fontSize(14)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(DSColor.TEXT_PRIMARY)
-                .maxLines(2)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .width(128)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.MARQUEE })
+                .width(132)
               if (item.chapter_title && item.chapter_title.length > 0) {
                 Text(item.chapter_title)
                   .fontSize(12)
                   .fontColor(DSColor.TEXT_SECONDARY)
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .width(128)
+                  .width(132)
               }
             }
             .alignItems(HorizontalAlign.Start)
             .onClick(() => this.onOpenBook(item.book_id))
           }, (item: RecentItem) => item.book_id)
         }
+        .alignItems(VerticalAlign.Top)
         .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE })
       }
       .scrollable(ScrollDirection.Horizontal)
@@ -524,7 +526,7 @@ export struct HomeView {
                 url: APIClient.getInstance().coverURL(b.cover_url, b.library_id, b.id, 300),
                 corner: DSRadius.COVER_MD,
                 badge: this.showProgress ? bookProgressBadge(b) : '',
-                coverSize: 128,
+                coverSize: 132,
                 aspect: this.aspect()
               })
                 .shadow({ radius: 10, color: '#44000000', offsetY: 4 })
@@ -532,22 +534,23 @@ export struct HomeView {
                 .fontSize(14)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(DSColor.TEXT_PRIMARY)
-                .maxLines(2)
-                .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .width(128)
+                .maxLines(1)
+                .textOverflow({ overflow: TextOverflow.MARQUEE })
+                .width(132)
               if (b.author && b.author.length > 0) {
                 Text(b.author)
                   .fontSize(12)
                   .fontColor(DSColor.TEXT_SECONDARY)
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .width(128)
+                  .width(132)
               }
             }
             .alignItems(HorizontalAlign.Start)
             .onClick(() => this.onOpenBook(b.id))
           }, (b: Book) => b.id)
         }
+        .alignItems(VerticalAlign.Top)
         .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE })
       }
       .scrollable(ScrollDirection.Horizontal)

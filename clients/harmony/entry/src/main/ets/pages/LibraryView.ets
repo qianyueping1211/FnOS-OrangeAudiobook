@@ -350,8 +350,8 @@ export struct LibraryView {
                         .fontSize(13)
                         .fontWeight(FontWeight.Medium)
                         .fontColor(DSColor.TEXT_PRIMARY)
-                        .maxLines(2)
-                        .textOverflow({ overflow: TextOverflow.Ellipsis })
+                        .maxLines(1)
+                        .textOverflow({ overflow: TextOverflow.MARQUEE })
                         .width('100%')
                       if (b.author && b.author.length > 0) {
                         Text(b.author)

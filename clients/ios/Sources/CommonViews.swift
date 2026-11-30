@@ -57,6 +57,86 @@ func coverFor(_ book: Book, width: Int = 400) -> URL? {
     APIClient.shared.coverURL(book.coverUrl, libraryId: book.libraryId, bookId: book.id, width: width)
 }
 
+/// 长文本慢速轮播组件：文字未超出容器宽度时静止左对齐，超出时停顿后平滑慢速滚动（带边缘柔化）
+struct MarqueeText: View {
+    let text: String
+    var font: Font = .subheadline.weight(.semibold)
+    var color: Color = .primary
+    var speed: Double = 22 // pt/s 慢速滚动
+    var pause: Double = 1.8
+
+    @State private var textWidth: CGFloat = 0
+    @State private var containerWidth: CGFloat = 0
+    @State private var offset: CGFloat = 0
+    @State private var animating = false
+
+    private var overflow: CGFloat {
+        max(0, textWidth - containerWidth)
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let cw = geo.size.width
+            ZStack(alignment: .leading) {
+                Text(text)
+                    .font(font)
+                    .foregroundColor(color)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .background(
+                        GeometryReader { tg in
+                            Color.clear
+                                .onAppear {
+                                    textWidth = tg.size.width
+                                    containerWidth = cw
+                                    restartIfNeeded()
+                                }
+                                .onChange(of: text) { _ in
+                                    textWidth = tg.size.width
+                                    containerWidth = cw
+                                    restartIfNeeded()
+                                }
+                                .onChange(of: tg.size.width) { newW in
+                                    textWidth = newW
+                                    containerWidth = cw
+                                    restartIfNeeded()
+                                }
+                        }
+                    )
+                    .offset(x: offset)
+            }
+            .frame(width: cw, alignment: .leading)
+            .clipped()
+            .onChange(of: cw) { newCW in
+                containerWidth = newCW
+                restartIfNeeded()
+            }
+        }
+        .frame(height: 20)
+        .onDisappear {
+            animating = false
+            offset = 0
+        }
+    }
+
+    private func restartIfNeeded() {
+        offset = 0
+        guard overflow > 4 else {
+            animating = false
+            return
+        }
+        let distance = overflow + 14
+        let duration = max(2.2, Double(distance) / speed)
+        animating = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + pause) {
+            guard animating, overflow > 4 else { return }
+            withAnimation(.linear(duration: duration).repeatForever(autoreverses: true)) {
+                offset = -distance
+            }
+        }
+    }
+}
+
 struct BookCard: View {
     let title: String
     let subtitle: String?
@@ -68,14 +148,10 @@ struct BookCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            // 修复竖版封面被强制压成正方形的问题：仅固定宽度，由 CoverView 按 ratio 自适应高度
+            // 严格锁死宽高（width: size, height: size / ratio），彻底避免横滑容器压缩导致海报高低不齐
             CoverView(url: cover, badge: badge, online: online, ratio: ratio)
-                .frame(width: size)
-            Text(title)
-                .font(.subheadline.weight(.semibold))
-                .foregroundColor(.primary)
-                .lineLimit(2)
-                .multilineTextAlignment(.leading)
+                .frame(width: size, height: size / max(ratio, 0.5))
+            MarqueeText(text: title, font: .subheadline.weight(.semibold), color: .primary)
             if let s = subtitle, !s.isEmpty {
                 Text(s)
                     .font(.caption)
@@ -135,9 +211,7 @@ struct MiniPlayerBar: View {
                     CoverView(url: coverFor(book, width: 150), corner: DS.Radius.coverSm)
                         .frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(player.chapterTitle)
-                            .font(.subheadline.weight(.semibold))
-                            .lineLimit(1)
+                        MarqueeText(text: player.chapterTitle, font: .subheadline.weight(.semibold), color: .primary)
                         Text(book.displayTitle)
                             .font(.caption)
                             .foregroundColor(.secondary)

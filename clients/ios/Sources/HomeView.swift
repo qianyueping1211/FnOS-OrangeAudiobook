@@ -78,8 +78,9 @@ struct HomeView: View {
                                     BookCard(
                                         title: item.bookTitle ?? "未命名",
                                         subtitle: item.chapterTitle,
-                                        cover: APIClient.shared.coverURL(item.coverUrl, libraryId: item.libraryId, bookId: item.bookId, width: 300),
-                                        size: 128
+                                        cover: APIClient.shared.coverURL(item.coverUrl, libraryId: item.libraryId, bookId: item.bookId, width: 320),
+                                        size: 132,
+                                        ratio: settings.coverRatio
                                     )
                                 }
                                 .buttonStyle(.plain)
@@ -208,10 +209,7 @@ struct HomeView: View {
                 }
                 .foregroundColor(Theme.accent)
 
-                Text(item.bookTitle ?? "未命名")
-                    .font(.headline.weight(.bold))
-                    .foregroundColor(.primary)
-                    .lineLimit(1)
+                MarqueeText(text: item.bookTitle ?? "未命名", font: .headline.weight(.bold), color: .primary)
 
                 if let c = item.chapterTitle, !c.isEmpty {
                     Text(c)
