@@ -46,6 +46,7 @@ struct LoginView: View {
                                 icon: "server.rack",
                                 keyboard: .URL,
                                 autocap: .never,
+                                disableAutocorrection: true,
                                 submit: .next
                             )
                             Text("自动识别 http/https 与服务路径，无需手动填写内部端口或 /app/ting-reader。")
@@ -62,6 +63,7 @@ struct LoginView: View {
                                 text: $username,
                                 icon: "person",
                                 autocap: .never,
+                                disableAutocorrection: true,
                                 submit: .next
                             )
                             DSTextField(

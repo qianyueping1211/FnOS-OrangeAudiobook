@@ -45,6 +45,7 @@ struct DSTextField: View {
     var icon: String? = nil
     var keyboard: UIKeyboardType = .default
     var autocap: TextInputAutocapitalization = .sentences
+    var disableAutocorrection: Bool = false
     var submit: SubmitLabel = .done
 
     @Environment(\.colorScheme) private var scheme
@@ -66,7 +67,7 @@ struct DSTextField: View {
                     .font(.body)
                     .keyboardType(keyboard)
                     .textInputAutocapitalization(autocap)
-                    .autocorrectionDisabled(autocap == .never)
+                    .autocorrectionDisabled(disableAutocorrection)
                     .submitLabel(submit)
             }
         }
