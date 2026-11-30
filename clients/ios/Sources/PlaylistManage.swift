@@ -105,28 +105,9 @@ struct PlaylistManageSheet: View {
     private var searchList: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                // 统一圆角搜索栏
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                        .foregroundColor(.secondary)
-                    TextField("搜索书名、作者或演播者", text: $query)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.search)
-                    if !query.isEmpty {
-                        Button {
-                            query = ""
-                        } label: {
-                            Image(systemName: "xmark.circle.fill")
-                                .foregroundColor(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 11)
-                .glassSurface(cornerRadius: 12)
-                .padding(.horizontal, 16)
+                // 统一 40pt 内嵌搜索栏
+                DSSearchField(placeholder: "搜索书名、作者或演播者", text: $query)
+                    .padding(.horizontal, DS.Space.page)
 
                 let trimmed = query.trimmingCharacters(in: .whitespaces)
                 if trimmed.isEmpty {

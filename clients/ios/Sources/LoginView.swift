@@ -35,38 +35,42 @@ struct LoginView: View {
                     }
                     .padding(.top, 28)
 
-                    VStack(alignment: .leading, spacing: 14) {
-                        VStack(alignment: .leading, spacing: 6) {
+                    VStack(alignment: .leading, spacing: DS.Space.page) {
+                        VStack(alignment: .leading, spacing: DS.Space.sm) {
                             Text("服务器地址")
                                 .font(.caption.weight(.semibold))
                                 .foregroundColor(.secondary)
-                            TextField("公网地址，如 nas.example.com:5666", text: $server)
-                                .keyboardType(.URL)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .padding(13)
-                                .background(Theme.glassFill(scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.glassStroke(scheme), lineWidth: 1))
+                            DSTextField(
+                                placeholder: "公网地址，如 nas.example.com:5666",
+                                text: $server,
+                                icon: "server.rack",
+                                keyboard: .URL,
+                                autocap: .never,
+                                submit: .next
+                            )
                             Text("自动识别 http/https 与服务路径，无需手动填写内部端口或 /app/ting-reader。")
                                 .font(.caption2)
                                 .foregroundColor(.secondary)
                         }
 
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: DS.Space.sm) {
                             Text("账号与密码")
                                 .font(.caption.weight(.semibold))
                                 .foregroundColor(.secondary)
-                            TextField("用户名", text: $username)
-                                .textInputAutocapitalization(.never)
-                                .autocorrectionDisabled()
-                                .padding(13)
-                                .background(Theme.glassFill(scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.glassStroke(scheme), lineWidth: 1))
-
-                            SecureField("密码", text: $password)
-                                .padding(13)
-                                .background(Theme.glassFill(scheme), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(Theme.glassStroke(scheme), lineWidth: 1))
+                            DSTextField(
+                                placeholder: "用户名",
+                                text: $username,
+                                icon: "person",
+                                autocap: .never,
+                                submit: .next
+                            )
+                            DSTextField(
+                                placeholder: "密码",
+                                text: $password,
+                                isSecure: true,
+                                icon: "lock",
+                                submit: .go
+                            )
                         }
 
                         if let e = errorText {
@@ -75,34 +79,20 @@ struct LoginView: View {
                                 .foregroundColor(.red)
                                 .padding(10)
                                 .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: DS.Radius.input, style: .continuous))
                         }
 
-                        Button {
-                            Haptic.strong()
+                        DSPrimaryButton(
+                            title: busy ? "正在连接…" : "登录",
+                            loading: busy,
+                            disabled: !canSubmit
+                        ) {
                             submit()
-                        } label: {
-                            HStack(spacing: 8) {
-                                if busy {
-                                    ProgressView().tint(.white)
-                                    Text("正在连接…")
-                                } else {
-                                    Text("登录")
-                                }
-                            }
-                            .font(.headline)
-                            .foregroundColor(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 15)
-                            .background(canSubmit ? Theme.accent : Theme.accent.opacity(0.45), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .shadow(color: canSubmit ? Theme.accent.opacity(0.35) : .clear, radius: 14, y: 6)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(!canSubmit)
                         .padding(.top, 4)
                     }
                     .padding(18)
-                    .glassSurface(cornerRadius: 22)
+                    .glassSurface(cornerRadius: DS.Radius.card)
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 32)

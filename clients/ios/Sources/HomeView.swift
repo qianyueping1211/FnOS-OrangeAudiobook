@@ -168,19 +168,7 @@ struct HomeView: View {
             Haptic.tap()
             action()
         } label: {
-            Text(title)
-                .font(.caption.weight(active ? .bold : .medium))
-                .foregroundColor(active ? .white : .secondary)
-                .padding(.horizontal, 13)
-                .padding(.vertical, 7)
-                .background(
-                    Capsule()
-                        .fill(Theme.chipFill(scheme, active: active))
-                )
-                .overlay(
-                    Capsule()
-                        .stroke(active ? Color.clear : Theme.glassStroke(scheme), lineWidth: 1)
-                )
+            DSChip(title: title, active: active)
         }
         .buttonStyle(.plain)
     }

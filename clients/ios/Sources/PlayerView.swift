@@ -36,44 +36,44 @@ struct PlayerView: View {
                 .frame(width: 40, height: 5)
                 .padding(.top, 10)
 
-            // 顶部工具栏：大封面 / 黑胶切换 + 书名 + AirPlay
-            HStack {
-                HStack(spacing: 2) {
-                    modeToggleChip("大封面", selected: visual != "vinyl") {
-                        Haptic.tap()
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { visual = "classic" }
-                    }
-                    modeToggleChip("黑胶", selected: visual == "vinyl") {
-                        Haptic.tap()
-                        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { visual = "vinyl" }
-                    }
-                }
-                .padding(3)
-                .background(Color.white.opacity(0.10), in: Capsule())
-
-                Spacer(minLength: 8)
-
+            // 顶部工具栏：书名绝对居中 + 左侧「大封面 / 黑胶」切换 + 右侧 AirPlay
+            ZStack {
                 if let book = player.book {
                     Text(book.displayTitle)
                         .font(.caption.weight(.medium))
                         .foregroundColor(.white.opacity(0.68))
                         .lineLimit(1)
+                        .padding(.horizontal, 110)
                 }
+                HStack {
+                    HStack(spacing: 2) {
+                        modeToggleChip("大封面", selected: visual != "vinyl") {
+                            Haptic.tap()
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { visual = "classic" }
+                        }
+                        modeToggleChip("黑胶", selected: visual == "vinyl") {
+                            Haptic.tap()
+                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) { visual = "vinyl" }
+                        }
+                    }
+                    .padding(3)
+                    .background(Color.white.opacity(0.10), in: Capsule())
 
-                Spacer(minLength: 8)
+                    Spacer()
 
-                AirPlayRouteButton(tint: .white)
-                    .frame(width: 30, height: 30)
+                    AirPlayRouteButton(tint: .white)
+                        .frame(width: 30, height: 30)
+                }
             }
-            .padding(.horizontal, 24)
+            .padding(.horizontal, DS.Space.playerPage)
 
             Spacer(minLength: 4)
 
             // 居中超大封面 / 网易云风格黑胶唱片
             if let book = player.book {
                 if visual == "vinyl" {
-                    VinylCover(url: coverFor(book, width: 800), playing: player.isPlaying, size: 256)
-                        .frame(height: 332)
+                    VinylCover(url: coverFor(book, width: 800), playing: player.isPlaying, size: 266)
+                        .frame(height: 360)
                 } else {
                     CoverView(url: coverFor(book, width: 800), corner: 22)
                         .frame(maxWidth: 312, maxHeight: 312)
@@ -293,11 +293,14 @@ struct PlayerView: View {
     }
 
     private func subtitleText(_ book: Book) -> String {
-        let parts = [book.author, book.narrator].compactMap { s -> String? in
-            guard let s = s, !s.isEmpty else { return nil }
-            return s
+        let a = (book.author ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let n = (book.narrator ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if !a.isEmpty && !n.isEmpty && a != n {
+            return "\(a) · \(n)"
         }
-        return parts.isEmpty ? book.displayTitle : parts.joined(separator: " · ")
+        if !a.isEmpty { return a }
+        if !n.isEmpty { return n }
+        return book.displayTitle
     }
 
     private var statusBadgeText: String {

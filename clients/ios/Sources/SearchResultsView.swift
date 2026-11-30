@@ -269,16 +269,7 @@ struct SearchResultsView: View {
     }
 
     private func chip(_ text: String, active: Bool) -> some View {
-        HStack(spacing: 4) {
-            Text(text).lineLimit(1)
-            Image(systemName: "chevron.down").font(.caption2)
-        }
-        .font(.caption.weight(active ? .bold : .medium))
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(Theme.chipFill(scheme, active: active), in: Capsule())
-        .overlay(Capsule().stroke(active ? Color.clear : Theme.glassStroke(scheme), lineWidth: 1))
-        .foregroundColor(active ? .white : .secondary)
+        DSChip(title: text, active: active, showChevron: true)
     }
 
     private func loadFilters() async {

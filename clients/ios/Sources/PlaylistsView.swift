@@ -146,35 +146,16 @@ struct PlaylistDetailView: View {
                                 .lineLimit(2)
                         }
 
-                        // 统一双操作栏（与书籍详情页完全同高同圆角）
-                        HStack(spacing: 10) {
-                            Button {
-                                Haptic.strong()
+                        // 统一 48pt 等高双操作栏（与书籍详情页完全一致）
+                        HStack(spacing: DS.Space.md) {
+                            DSPrimaryButton(title: "管理内容", icon: "plus") {
                                 showManage = true
-                            } label: {
-                                Label("管理内容", systemImage: "plus")
-                                    .font(.subheadline.weight(.bold))
-                                    .foregroundColor(.white)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 13)
-                                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                             }
-                            .buttonStyle(.plain)
-
-                            Button {
-                                Haptic.tap()
+                            DSSecondaryButton(title: "编辑", icon: "pencil") {
                                 renameText = p.title
                                 editDesc = p.description ?? ""
                                 showEdit = true
-                            } label: {
-                                Label("编辑", systemImage: "pencil")
-                                    .font(.subheadline.weight(.medium))
-                                    .foregroundColor(.primary)
-                                    .padding(.horizontal, 18)
-                                    .padding(.vertical, 13)
-                                    .glassSurface(cornerRadius: 14)
                             }
-                            .buttonStyle(.plain)
                         }
                     }
                     .padding(.horizontal, 16)

@@ -117,55 +117,27 @@ struct BookDetailView: View {
                     .map { $0.trimmingCharacters(in: .whitespaces) }
                     .filter { !$0.isEmpty }
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 6) {
+                    HStack(spacing: DS.Space.sm) {
                         ForEach(list, id: \.self) { t in
-                            Text(t)
-                                .font(.caption.weight(.medium))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 4)
-                                .background(Theme.accent.opacity(0.16), in: Capsule())
-                                .foregroundColor(Theme.accent)
+                            DSTag(title: t)
                         }
                     }
                 }
             }
 
-            // 双操作栏：主播放按钮 + 加入书单毛玻璃按钮
-            HStack(spacing: 10) {
-                Button {
-                    Haptic.strong()
+            // 统一 48pt 等高双操作栏
+            HStack(spacing: DS.Space.md) {
+                DSPrimaryButton(
+                    title: mainButtonTitle,
+                    icon: isCurrent && player.isPlaying ? "pause.fill" : "play.fill",
+                    disabled: chapters.isEmpty
+                ) {
                     mainAction(book)
-                } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: isCurrent && player.isPlaying ? "pause.fill" : "play.fill")
-                        Text(mainButtonTitle)
-                            .lineLimit(1)
-                    }
-                    .font(.subheadline.weight(.bold))
-                    .foregroundColor(.white)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 14)
-                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .shadow(color: Theme.accent.opacity(0.32), radius: 12, y: 5)
                 }
-                .buttonStyle(.plain)
-                .disabled(chapters.isEmpty)
 
-                Button {
-                    Haptic.tap()
+                DSSecondaryButton(title: "书单", icon: "text.badge.plus") {
                     showAddList = true
-                } label: {
-                    HStack(spacing: 5) {
-                        Image(systemName: "text.badge.plus")
-                        Text("书单")
-                    }
-                    .font(.subheadline.weight(.medium))
-                    .foregroundColor(.primary)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 14)
-                    .glassSurface(cornerRadius: 14)
                 }
-                .buttonStyle(.plain)
             }
 
             if let d = book.description, !d.isEmpty {
@@ -277,19 +249,16 @@ struct BookDetailView: View {
 
             if groups.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: DS.Space.sm) {
                         ForEach(groups.indices, id: \.self) { gi in
-                            let act = (group == gi)
                             Button {
                                 Haptic.tap()
                                 group = gi
                             } label: {
-                                Text("\(gi * groupSize + 1)-\(gi * groupSize + groups[gi].count)")
-                                    .font(.caption.weight(.semibold).monospacedDigit())
-                                    .foregroundColor(act ? .white : .secondary)
-                                    .padding(.horizontal, 11)
-                                    .padding(.vertical, 5)
-                                    .background(Theme.chipFill(scheme, active: act), in: Capsule())
+                                DSChip(
+                                    title: "\(gi * groupSize + 1)-\(gi * groupSize + groups[gi].count)",
+                                    active: group == gi
+                                )
                             }
                             .buttonStyle(.plain)
                         }

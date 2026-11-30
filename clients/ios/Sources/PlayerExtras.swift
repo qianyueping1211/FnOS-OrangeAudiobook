@@ -1,16 +1,16 @@
 import SwiftUI
 
-// MARK: - 网易云风格黑胶唱片（外层磨砂光环 + 顶部居中弯折唱臂 + 120Hz 丝滑旋转）
+// MARK: - 网易云风格黑胶唱片（高悬居中弯折唱臂 + 暂停完全抬离碟盘 + 120Hz 丝滑旋转）
 
-/// 拟真弯折唱臂路径（从顶部中心轴出发，平滑弯折落到黑胶外圈纹路）
+/// 网易云拟真长弯折唱臂路径（从高悬顶部轴垂直偏右顺滑延展，中下部 42° 弯折落到黑胶外圈）
 private struct TonearmPath: Shape {
     func path(in rect: CGRect) -> Path {
         var p = Path()
-        let start = CGPoint(x: rect.midX, y: rect.minY + 10)
-        let bend = CGPoint(x: rect.midX + rect.width * 0.14, y: rect.height * 0.58)
-        let tip = CGPoint(x: rect.midX + rect.width * 0.42, y: rect.height * 0.88)
-        p.move(to: start)
-        p.addQuadCurve(to: bend, control: CGPoint(x: rect.midX + rect.width * 0.04, y: rect.height * 0.36))
+        let pivot = CGPoint(x: rect.midX, y: 11)
+        let knee = CGPoint(x: rect.midX + 16, y: rect.height * 0.56)
+        let tip = CGPoint(x: rect.midX + 58, y: rect.height * 0.87)
+        p.move(to: pivot)
+        p.addQuadCurve(to: knee, control: CGPoint(x: rect.midX + 5, y: rect.height * 0.34))
         p.addLine(to: tip)
         return p
     }
@@ -20,29 +20,34 @@ private struct TonearmPath: Shape {
 struct VinylCover: View {
     let url: URL?
     let playing: Bool
-    var size: CGFloat = 264
+    var size: CGFloat = 266
 
     @State private var accumulated: Double = 0
     @State private var lastDate: Date? = nil
 
-    private var ringSize: CGFloat { size + 24 }
-    private var armTopOffset: CGFloat { -(ringSize * 0.5 + 34) }
+    private var ringSize: CGFloat { size + 26 }
+    private let pivotClearance: CGFloat = 68
 
     var body: some View {
         TimelineView(.animation(paused: !playing)) { context in
-            ZStack(alignment: .center) {
-                outerHaloRing
-                vinylDisc(angle: currentAngle(at: context.date))
+            ZStack(alignment: .top) {
+                // 唱片整体下移，给顶部居中唱臂留出网易云同款呼吸高度
+                ZStack {
+                    outerHaloRing
+                    vinylDisc(angle: currentAngle(at: context.date))
+                }
+                .padding(.top, pivotClearance)
+
+                // 高悬顶部居中唱臂：播放时 0° 精准落针到黑胶纹路，暂停时 -34° 完全抬离黑胶盘
                 tonearmView
             }
-            .padding(.top, 46)
-            .frame(width: ringSize, height: ringSize + 46)
+            .frame(width: ringSize, height: ringSize + pivotClearance)
         }
         .onChange(of: playing) { isNowPlaying in
             if isNowPlaying {
                 lastDate = Date()
             } else if let start = lastDate {
-                accumulated = (accumulated + Date().timeIntervalSince(start) * 28.0).truncatingRemainder(dividingBy: 360)
+                accumulated = (accumulated + Date().timeIntervalSince(start) * 26.0).truncatingRemainder(dividingBy: 360)
                 lastDate = nil
             }
         }
@@ -53,82 +58,91 @@ struct VinylCover: View {
 
     private var outerHaloRing: some View {
         Circle()
-            .fill(Color.white.opacity(0.07))
+            .fill(Color.white.opacity(0.08))
             .overlay(
-                Circle().stroke(Color.white.opacity(0.09), lineWidth: 1)
+                Circle().stroke(Color.white.opacity(0.11), lineWidth: 1)
             )
             .frame(width: ringSize, height: ringSize)
     }
 
     private func vinylDisc(angle: Double) -> some View {
         ZStack {
+            // 深邃纯黑胶底盘 + 微弱同心渐变
             Circle()
                 .fill(
                     RadialGradient(
-                        colors: [Color(white: 0.13), Color(white: 0.04), Color(white: 0.09), Color(white: 0.03)],
+                        colors: [Color(white: 0.12), Color(white: 0.02), Color(white: 0.08), Color(white: 0.015)],
                         center: .center,
-                        startRadius: size * 0.30,
+                        startRadius: size * 0.32,
                         endRadius: size * 0.50
                     )
                 )
 
-            ForEach(0..<10, id: \.self) { i in
+            // 细腻同心音轨纹路
+            ForEach(0..<12, id: \.self) { i in
                 Circle()
-                    .stroke(Color.white.opacity(i % 2 == 0 ? 0.045 : 0.02), lineWidth: 0.8)
-                    .padding(CGFloat(6) + CGFloat(i) * 4.5)
+                    .stroke(Color.white.opacity(i % 2 == 0 ? 0.055 : 0.02), lineWidth: 0.75)
+                    .padding(CGFloat(5) + CGFloat(i) * 3.8)
             }
 
+            // 网易云式对角冷白高光反射
             Circle()
                 .fill(
                     AngularGradient(
                         colors: [
-                            .clear, Color.white.opacity(0.13), .clear,
-                            .clear, Color.white.opacity(0.10), .clear
+                            .clear, Color.white.opacity(0.16), .clear,
+                            .clear, Color.white.opacity(0.12), .clear
                         ],
                         center: .center,
-                        angle: .degrees(-35)
+                        angle: .degrees(-30)
                     )
                 )
 
             Circle()
-                .stroke(Color.black.opacity(0.75), lineWidth: 2)
+                .stroke(Color.black.opacity(0.85), lineWidth: 2)
 
-            Color(white: 0.12)
+            // 67% 大圆形封面，清晰完整
+            Color(white: 0.10)
                 .overlay(CachedCoverImage(url: url))
-                .frame(width: size * 0.64, height: size * 0.64)
+                .frame(width: size * 0.67, height: size * 0.67)
                 .clipShape(Circle())
                 .overlay(
-                    Circle().stroke(Color.black.opacity(0.55), lineWidth: 2.5)
+                    Circle().stroke(Color.black.opacity(0.70), lineWidth: 3)
                 )
         }
         .frame(width: size, height: size)
         .drawingGroup()
         .rotationEffect(.degrees(angle))
-        .shadow(color: .black.opacity(0.55), radius: 24, y: 12)
+        .shadow(color: .black.opacity(0.60), radius: 26, y: 12)
     }
 
     private var tonearmView: some View {
-        ZStack(alignment: .top) {
+        let armWidth: CGFloat = 156
+        let armHeight: CGFloat = 166
+        return ZStack(alignment: .top) {
+            // 修长弯折白色唱杆
             TonearmPath()
                 .stroke(
-                    Color.white.opacity(0.95),
-                    style: StrokeStyle(lineWidth: 5.5, lineCap: .round, lineJoin: .round)
+                    Color.white.opacity(0.96),
+                    style: StrokeStyle(lineWidth: 5, lineCap: .round, lineJoin: .round)
                 )
-                .shadow(color: .black.opacity(0.42), radius: 6, y: 4)
+                .shadow(color: .black.opacity(0.45), radius: 6, y: 4)
 
+            // 唱头底座与唱头（紧贴唱杆末端）
             RoundedRectangle(cornerRadius: 4, style: .continuous)
                 .fill(Color.white)
-                .frame(width: 14, height: 24)
+                .frame(width: 14, height: 26)
                 .overlay(
                     VStack(spacing: 3) {
-                        Capsule().fill(Color.black.opacity(0.22)).frame(width: 8, height: 1.5)
-                        Capsule().fill(Color.black.opacity(0.22)).frame(width: 8, height: 1.5)
+                        Capsule().fill(Color.black.opacity(0.24)).frame(width: 8, height: 1.5)
+                        Capsule().fill(Color.black.opacity(0.24)).frame(width: 8, height: 1.5)
                     }
                 )
-                .rotationEffect(.degrees(-42))
-                .offset(x: 42, y: 100)
-                .shadow(color: .black.opacity(0.45), radius: 4, y: 2)
+                .rotationEffect(.degrees(-40))
+                .offset(x: 61, y: 136)
+                .shadow(color: .black.opacity(0.50), radius: 5, y: 3)
 
+            // 顶部高悬白色中心转轴
             ZStack {
                 Circle()
                     .fill(Color.white)
@@ -136,18 +150,17 @@ struct VinylCover: View {
                     .shadow(color: .black.opacity(0.45), radius: 6, y: 2)
                 Circle()
                     .fill(Color(white: 0.78))
-                    .frame(width: 9, height: 9)
+                    .frame(width: 8, height: 8)
             }
         }
-        .frame(width: 112, height: 122, alignment: .top)
-        .rotationEffect(.degrees(playing ? 0 : -26), anchor: UnitPoint(x: 0.5, y: 0.09))
-        .animation(.spring(response: 0.55, dampingFraction: 0.80), value: playing)
-        .offset(x: 0, y: armTopOffset + 61)
+        .frame(width: armWidth, height: armHeight, alignment: .top)
+        .rotationEffect(.degrees(playing ? 0 : -34), anchor: UnitPoint(x: 0.5, y: 11.0 / armHeight))
+        .animation(.spring(response: 0.52, dampingFraction: 0.80), value: playing)
     }
 
     private func currentAngle(at date: Date) -> Double {
         guard playing, let start = lastDate else { return accumulated }
-        return (accumulated + max(0, date.timeIntervalSince(start)) * 28.0).truncatingRemainder(dividingBy: 360)
+        return (accumulated + max(0, date.timeIntervalSince(start)) * 26.0).truncatingRemainder(dividingBy: 360)
     }
 }
 
@@ -265,19 +278,17 @@ struct SleepSheet: View {
                 }
             }
 
-            HStack(spacing: 10) {
-                TextField(byEpisodes ? "自定义集数" : "自定义分钟", text: byEpisodes ? $customEpisodes : $customMinutes)
-                    .keyboardType(.numberPad)
-                    .padding(.horizontal, 12).padding(.vertical, 12)
-                    .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                Button {
+            HStack(spacing: DS.Space.md) {
+                DSTextField(
+                    placeholder: byEpisodes ? "自定义集数" : "自定义分钟",
+                    text: byEpisodes ? $customEpisodes : $customMinutes,
+                    keyboard: .numberPad
+                )
+                DSPrimaryButton(title: "开始") {
                     if byEpisodes, let n = Int(customEpisodes), n > 0 { player.setSleep(episodes: n); dismiss() }
                     if !byEpisodes, let n = Int(customMinutes), n > 0 { player.setSleep(minutes: n); dismiss() }
-                } label: {
-                    Text("开始").font(.headline).foregroundColor(.white)
-                        .padding(.horizontal, 22).padding(.vertical, 12)
-                        .background(Theme.accent, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
+                .frame(width: 100)
             }
             Spacer(minLength: 0)
         }
