@@ -4,11 +4,15 @@ struct PlayerView: View {
     @ObservedObject private var player = PlayerManager.shared
     @State private var scrub: Double?
     @State private var showChapters = false
-    @State private var showBookmarkAlert = false
-    @State private var bookmarkNote = ""
-    @State private var toast: String?
+    @State private var showBookmarks = false
+    @State private var showSleep = false
+    @State private var activeTab = 0          // 0 正文 / 1 番外
+    @State private var group = 0
+    @State private var ascending = true
+    @AppStorage("pref_player_visual") private var visual = "classic"
 
-    private let rates: [Float] = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
+    private let rates: [Float] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
+    private let groupSize = 50
 
     var body: some View {
         VStack(spacing: 20) {
@@ -20,12 +24,17 @@ struct PlayerView: View {
             Spacer(minLength: 0)
 
             if let book = player.book {
-                CoverView(url: coverFor(book, width: 800), corner: 16)
-                    .frame(maxWidth: 320, maxHeight: 320)
-                    .shadow(color: .black.opacity(0.25), radius: 18, y: 10)
-                    .scaleEffect(player.isPlaying ? 1.0 : 0.9)
-                    .animation(.spring(response: 0.4, dampingFraction: 0.8), value: player.isPlaying)
-                    .padding(.horizontal, 32)
+                if visual == "vinyl" {
+                    VinylCover(url: coverFor(book, width: 800), playing: player.isPlaying, size: 280)
+                        .frame(height: 300)
+                } else {
+                    CoverView(url: coverFor(book, width: 800), corner: 16)
+                        .frame(maxWidth: 320, maxHeight: 320)
+                        .shadow(color: .black.opacity(0.25), radius: 18, y: 10)
+                        .scaleEffect(player.isPlaying ? 1.0 : 0.9)
+                        .animation(.spring(response: 0.4, dampingFraction: 0.8), value: player.isPlaying)
+                        .padding(.horizontal, 32)
+                }
 
                 VStack(spacing: 4) {
                     Text(player.chapterTitle)
@@ -100,21 +109,12 @@ struct PlayerView: View {
                     Label(rateLabel(player.rate), systemImage: "speedometer")
                 }
                 Spacer()
-                Menu {
-                    ForEach([15, 30, 45, 60, 90], id: \.self) { m in
-                        Button("\(m) 分钟后") { player.setSleep(minutes: m) }
-                    }
-                    Button("播完本章后") { player.setSleepAtChapterEnd() }
-                    if player.sleepEnd != nil || player.sleepAtChapterEnd {
-                        Button("关闭定时", role: .destructive) { player.cancelSleep() }
-                    }
-                } label: {
+                Button { showSleep = true } label: {
                     Label(sleepLabel, systemImage: "moon.zzz")
                 }
                 Spacer()
                 Button {
-                    bookmarkNote = ""
-                    showBookmarkAlert = true
+                    showBookmarks = true
                 } label: {
                     Label("书签", systemImage: "bookmark")
                 }
@@ -130,50 +130,14 @@ struct PlayerView: View {
             .padding(.bottom, 12)
         }
         .sheet(isPresented: $showChapters) { chapterSheet }
-        .alert("添加书签", isPresented: $showBookmarkAlert) {
-            TextField("备注（可选）", text: $bookmarkNote)
-            Button("保存") { addBookmark() }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("记录当前播放位置 \(formatTime(player.currentTime))")
-        }
-        .overlay(alignment: .top) {
-            if let t = toast {
-                Text(t)
-                    .font(.footnote.weight(.medium))
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.regularMaterial, in: Capsule())
-                    .padding(.top, 24)
-                    .transition(.opacity)
-            }
-        }
-        .animation(.easeInOut(duration: 0.2), value: toast)
-    }
-
-    private func addBookmark() {
-        guard let book = player.book, player.chapters.indices.contains(player.index) else { return }
-        let chapterId = player.chapters[player.index].id
-        let position = player.currentTime
-        let note = bookmarkNote.trimmingCharacters(in: .whitespacesAndNewlines)
-        Task {
-            do {
-                try await APIClient.shared.raw("POST", "/api/bookmarks", body: [
-                    "book_id": book.id,
-                    "chapter_id": chapterId,
-                    "position": position,
-                    "note": note
-                ])
-                toast = "已添加书签"
-            } catch {
-                toast = error.localizedDescription
-            }
-            try? await Task.sleep(nanoseconds: 1_800_000_000)
-            toast = nil
+        .sheet(isPresented: $showSleep) { SleepSheet().presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $showBookmarks) {
+            if let id = player.book?.id { BookmarkManagerSheet(bookId: id).presentationDetents([.medium, .large]) }
         }
     }
 
     private var sleepLabel: String {
+        if player.sleepEpisodes > 0 { return "\(player.sleepEpisodes) 集后" }
         if player.sleepAtChapterEnd { return "本章结束" }
         if let end = player.sleepEnd {
             let mins = max(1, Int(end.timeIntervalSinceNow / 60) + 1)
@@ -187,34 +151,106 @@ struct PlayerView: View {
         return String(format: "%.2gx", r)
     }
 
+    private var extraIdx: [Int] { player.chapters.indices.filter { player.chapters[$0].isExtra == 1 } }
+    private var mainIdx: [Int] { player.chapters.indices.filter { player.chapters[$0].isExtra != 1 } }
+    private var tabIdx: [Int] { activeTab == 1 && !extraIdx.isEmpty ? extraIdx : mainIdx }
+    private var groups: [[Int]] {
+        let all = tabIdx
+        return stride(from: 0, to: all.count, by: groupSize).map { Array(all[$0..<min($0 + groupSize, all.count)]) }
+    }
+
+    private func progressText(_ ch: Chapter) -> String? {
+        guard let p = ch.progressPosition, p > 0 else { return nil }
+        if let d = ch.duration, d > 0, p / d >= 0.95 { return "已听完" }
+        return "已听 " + formatTime(p)
+    }
+
     private var chapterSheet: some View {
         NavigationStack {
-            ScrollViewReader { proxy in
-                List {
-                    ForEach(Array(player.chapters.enumerated()), id: \.element.id) { i, ch in
-                        Button {
-                            player.load(index: i, start: 0)
-                            showChapters = false
-                        } label: {
-                            HStack {
-                                Text(ch.displayTitle(i + 1))
-                                    .foregroundColor(i == player.index ? .orange : .primary)
-                                    .multilineTextAlignment(.leading)
-                                Spacer()
-                                if i == player.index {
-                                    Image(systemName: "speaker.wave.2.fill").foregroundColor(.orange)
+            VStack(spacing: 0) {
+                if !extraIdx.isEmpty {
+                    Picker("", selection: $activeTab) {
+                        Text("正文").tag(0)
+                        Text("番外").tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(.horizontal).padding(.top, 8)
+                    .onChange(of: activeTab) { _ in group = 0 }
+                }
+                if groups.count > 1 {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(groups.indices, id: \.self) { gi in
+                                Button {
+                                    group = gi
+                                } label: {
+                                    Text("\(gi * groupSize + 1)-\(gi * groupSize + groups[gi].count)")
+                                        .font(.subheadline.weight(.semibold))
+                                        .padding(.horizontal, 12).padding(.vertical, 6)
+                                        .background(group == gi ? Color.orange : Color(.secondarySystemFill), in: Capsule())
+                                        .foregroundColor(group == gi ? .white : .primary)
                                 }
                             }
                         }
-                        .id(i)
+                        .padding(.horizontal).padding(.vertical, 8)
                     }
                 }
-                .listStyle(.plain)
-                .onAppear { proxy.scrollTo(player.index, anchor: .center) }
+                ScrollViewReader { proxy in
+                    List {
+                        let items = groups.indices.contains(group) ? groups[group] : []
+                        ForEach(ascending ? items : items.reversed(), id: \.self) { i in
+                            let ch = player.chapters[i]
+                            Button {
+                                player.load(index: i, start: 0)
+                                showChapters = false
+                            } label: {
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(ch.displayTitle(i + 1))
+                                            .foregroundColor(i == player.index ? .orange : .primary)
+                                            .multilineTextAlignment(.leading)
+                                        HStack(spacing: 8) {
+                                            if let d = ch.duration, d > 0 {
+                                                Label(formatTime(d), systemImage: "clock")
+                                                    .labelStyle(.titleAndIcon)
+                                            }
+                                            if let t = progressText(ch) {
+                                                Text(t)
+                                                    .padding(.horizontal, 6).padding(.vertical, 1)
+                                                    .background((t == "已听完" ? Color.green : Color.orange).opacity(0.15), in: Capsule())
+                                                    .foregroundColor(t == "已听完" ? .green : .orange)
+                                            }
+                                        }
+                                        .font(.caption)
+                                        .foregroundColor(.secondary)
+                                    }
+                                    Spacer()
+                                    if i == player.index {
+                                        Image(systemName: player.isPlaying ? "waveform" : "speaker.wave.2.fill")
+                                            .foregroundColor(.orange)
+                                    }
+                                }
+                            }
+                            .id(i)
+                        }
+                    }
+                    .listStyle(.plain)
+                    .onAppear {
+                        if let gi = groups.firstIndex(where: { $0.contains(player.index) }) { group = gi }
+                        DispatchQueue.main.async { proxy.scrollTo(player.index, anchor: .center) }
+                    }
+                }
             }
-            .navigationTitle("章节")
+            .navigationTitle("章节列表")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button {
+                        ascending.toggle()
+                    } label: {
+                        Label(ascending ? "正序" : "倒序", systemImage: ascending ? "arrow.down" : "arrow.up")
+                    }
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("完成") { showChapters = false }
                 }

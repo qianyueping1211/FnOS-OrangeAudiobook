@@ -5,11 +5,6 @@ struct MineView: View {
     @State private var confirmLogout = false
     @State private var summary: HistorySummary?
     @State private var favCount: Int?
-    @State private var rate: Float = Prefs.defaultRate
-    @State private var back: Int = Prefs.skipBack
-    @State private var forward: Int = Prefs.skipForward
-
-    private let rates: [Float] = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0]
 
     var body: some View {
         List {
@@ -47,17 +42,11 @@ struct MineView: View {
                 }
             }
 
-            Section(header: Text("播放偏好"), footer: Text("这些设置只保存在这台设备上。")) {
-                Picker("默认倍速", selection: $rate) {
-                    ForEach(rates, id: \.self) { r in
-                        Text(r == r.rounded() ? "\(Int(r))x" : String(format: "%.2gx", r)).tag(r)
-                    }
-                }
-                Picker("快退", selection: $back) {
-                    ForEach([10, 15, 30], id: \.self) { Text("\($0) 秒").tag($0) }
-                }
-                Picker("快进", selection: $forward) {
-                    ForEach([15, 30, 45, 60], id: \.self) { Text("\($0) 秒").tag($0) }
+            Section(header: Text("设置")) {
+                NavigationLink {
+                    PersonalizationView()
+                } label: {
+                    row("slider.horizontal.3", .blue, "个性化设置", "主题、书架、播放偏好")
                 }
             }
 
@@ -87,9 +76,6 @@ struct MineView: View {
         .navigationTitle("设置")
         .navigationDestination(for: BookRoute.self) { BookDetailView(bookId: $0.id) }
         .safeAreaInset(edge: .bottom) { MiniPlayerBar() }
-        .onChange(of: rate) { Prefs.defaultRate = $0 }
-        .onChange(of: back) { Prefs.skipBack = $0 }
-        .onChange(of: forward) { Prefs.skipForward = $0 }
         .task {
             summary = await APIClient.shared.fetch(HistorySummary.self, "/api/history/summary")
             if let f = await APIClient.shared.fetch([Book].self, "/api/favorites") { favCount = f.count }

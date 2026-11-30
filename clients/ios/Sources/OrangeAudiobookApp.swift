@@ -4,12 +4,15 @@ import SwiftUI
 struct OrangeAudiobookApp: App {
     @StateObject private var auth = AuthStore()
     @StateObject private var router = TabRouter()
+    @StateObject private var settings = SettingsStore.shared
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(auth)
                 .environmentObject(router)
+                .environmentObject(settings)
+                .preferredColorScheme(settings.colorScheme)
                 .tint(.orange)
         }
     }
@@ -54,5 +57,6 @@ struct MainTabView: View {
         .sheet(isPresented: $player.showFullPlayer) {
             PlayerView()
         }
+        .task { await SettingsStore.shared.load() }
     }
 }

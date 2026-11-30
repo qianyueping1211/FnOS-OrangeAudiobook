@@ -6,6 +6,7 @@ final class TabRouter: ObservableObject {
 
 struct HomeView: View {
     @EnvironmentObject private var router: TabRouter
+    @EnvironmentObject private var settings: SettingsStore
 
     // 每一块数据独立加载、独立显示；打开时先用上次缓存的内容，不再等全部请求完成
     @State private var recent: [RecentItem] = []
@@ -180,8 +181,9 @@ struct HomeView: View {
                 title: b.displayTitle,
                 subtitle: b.author,
                 cover: coverFor(b, width: 300),
-                badge: b.progressBadge,
-                online: b.libraryType == "source"
+                badge: settings.progressEnabled ? b.progressBadge : nil,
+                online: b.libraryType == "source",
+                ratio: settings.coverRatio
             )
         }
         .buttonStyle(.plain)

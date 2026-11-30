@@ -65,29 +65,21 @@ final class LibraryModel: ObservableObject {
 }
 
 struct LibraryView: View {
-    enum Sort: String, CaseIterable, Identifiable {
-        case recent = "最近添加"
-        case title = "书名"
-        case author = "作者"
-        var id: String { rawValue }
-        var api: String {
-            switch self {
-            case .recent: return "created"
-            case .title: return "title"
-            case .author: return "author"
-            }
-        }
-    }
+    private static let sortNames: [(key: String, name: String)] = [
+        ("createdAt", "最近添加"), ("title", "书名"), ("author", "作者"), ("year", "年份")
+    ]
+
+    private func apiSort(_ key: String) -> String { key == "createdAt" ? "created" : key }
 
     @StateObject private var model = LibraryModel()
+    @EnvironmentObject private var settings: SettingsStore
     @State private var libs: [LibraryInfo] = []
-    @State private var selectedLib: String?
-    @State private var sort: Sort = .recent
     @State private var query = ""
-    @AppStorage("library_grid") private var grid = true
+
+    private var grid: Bool { settings.viewMode != "list" }
 
     private var filterKey: String {
-        "\(selectedLib ?? "")|\(sort.rawValue)|\(query.trimmingCharacters(in: .whitespaces))"
+        "\(settings.libraryId ?? "")|\(settings.sortBy)|\(query.trimmingCharacters(in: .whitespaces))"
     }
 
     var body: some View {
@@ -100,16 +92,16 @@ struct LibraryView: View {
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
-                    Picker("媒体库", selection: $selectedLib) {
+                    Picker("媒体库", selection: Binding(get: { settings.libraryId }, set: { settings.setLibrary($0) })) {
                         Text("所有媒体库").tag(String?.none)
                         ForEach(libs) { l in
                             Text(l.name).tag(String?.some(l.id))
                         }
                     }
-                    Picker("排序", selection: $sort) {
-                        ForEach(Sort.allCases) { s in Text(s.rawValue).tag(s) }
+                    Picker("排序", selection: Binding(get: { settings.sortBy }, set: { settings.setSort($0) })) {
+                        ForEach(Self.sortNames, id: \.key) { s in Text(s.name).tag(s.key) }
                     }
-                    Toggle(isOn: $grid) {
+                    Toggle(isOn: Binding(get: { grid }, set: { settings.setViewMode($0 ? "grid" : "list") })) {
                         Label("网格显示", systemImage: "square.grid.2x2")
                     }
                 } label: {
@@ -125,7 +117,7 @@ struct LibraryView: View {
                 try? await Task.sleep(nanoseconds: 300_000_000)
                 if Task.isCancelled { return }
             }
-            await model.reload(libraryId: selectedLib, sort: sort.api, query: q)
+            await model.reload(libraryId: settings.libraryId, sort: apiSort(settings.sortBy), query: q)
         }
         .task {
             await APIClient.shared.loadCached([LibraryInfo].self, "/api/libraries") { libs = $0 }
@@ -154,11 +146,11 @@ struct LibraryView: View {
     private var gridBody: some View {
         ScrollView {
             banner
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 14, alignment: .top)], spacing: 18) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: settings.gridMinWidth), spacing: 14, alignment: .top)], spacing: 18) {
                 ForEach(model.items) { b in
                     NavigationLink(value: BookRoute(id: b.id)) {
                         VStack(alignment: .leading, spacing: 6) {
-                            CoverView(url: coverFor(b, width: 300), badge: b.progressBadge, online: b.libraryType == "source")
+                            CoverView(url: coverFor(b, width: 300), badge: settings.progressEnabled ? b.progressBadge : nil, online: b.libraryType == "source", ratio: settings.coverRatio)
                             Text(b.displayTitle)
                                 .font(.subheadline.weight(.medium))
                                 .foregroundColor(.primary)

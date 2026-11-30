@@ -17,6 +17,8 @@ final class PlayerManager: ObservableObject {
     @Published var rate: Float = 1.0
     @Published var sleepEnd: Date?
     @Published var sleepAtChapterEnd = false
+    /// 还要播完几集后停止（0 表示没有设置）
+    @Published var sleepEpisodes = 0
     @Published var errorText: String?
     @Published var showFullPlayer = false
 
@@ -106,7 +108,7 @@ final class PlayerManager: ObservableObject {
         if self.book?.id != book.id {
             artwork = nil
             artworkBookId = nil
-            rate = Prefs.defaultRate
+            rate = Float(SettingsStore.shared.playbackSpeed)
             player.defaultRate = rate
         }
         self.book = book
@@ -228,11 +230,17 @@ final class PlayerManager: ObservableObject {
         sleepAtChapterEnd = true
     }
 
+    func setSleep(episodes: Int) {
+        cancelSleep()
+        sleepEpisodes = max(1, episodes)
+    }
+
     func cancelSleep() {
         sleepTask?.cancel()
         sleepTask = nil
         sleepEnd = nil
         sleepAtChapterEnd = false
+        sleepEpisodes = 0
     }
 
     // MARK: - Internals
@@ -292,6 +300,13 @@ final class PlayerManager: ObservableObject {
             sleepAtChapterEnd = false
             player.pause()
             return
+        }
+        if sleepEpisodes > 0 {
+            sleepEpisodes -= 1
+            if sleepEpisodes == 0 {
+                player.pause()
+                return
+            }
         }
         if index + 1 < chapters.count {
             load(index: index + 1, start: 0)

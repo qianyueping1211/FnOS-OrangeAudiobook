@@ -27,4 +27,10 @@ enum Prefs {
         }
         set { d.set(newValue, forKey: "pref_skip_forward") }
     }
+
+    /// 播放页样式：classic（方形书封）/ vinyl（黑胶唱片），只保存在本机
+    static var playerVisual: String {
+        get { d.string(forKey: "pref_player_visual") == "vinyl" ? "vinyl" : "classic" }
+        set { d.set(newValue, forKey: "pref_player_visual") }
+    }
 }

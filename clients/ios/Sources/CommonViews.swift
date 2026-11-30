@@ -5,11 +5,12 @@ struct CoverView: View {
     var corner: CGFloat = 10
     var badge: String? = nil
     var online = false
+    var ratio: CGFloat = 1
 
     var body: some View {
         // 先定好一个正方形，图片只做填充裁剪，不再撑出自己的比例去盖住下面的文字
         Color(.secondarySystemFill)
-            .aspectRatio(1, contentMode: .fit)
+            .aspectRatio(ratio, contentMode: .fit)
             .overlay(
                 AsyncImage(url: url) { phase in
                     switch phase {
@@ -66,10 +67,11 @@ struct BookCard: View {
     var size: CGFloat = 130
     var badge: String? = nil
     var online = false
+    var ratio: CGFloat = 1
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            CoverView(url: cover, badge: badge, online: online)
+            CoverView(url: cover, badge: badge, online: online, ratio: ratio)
                 .frame(width: size, height: size)
             Text(title)
                 .font(.subheadline.weight(.medium))
