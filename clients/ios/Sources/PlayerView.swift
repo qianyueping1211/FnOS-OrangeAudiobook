@@ -15,6 +15,11 @@ struct PlayerView: View {
     private let groupSize = 50
 
     var body: some View {
+        content
+            .background(BlurBackdrop(url: player.book.flatMap { coverFor($0, width: 400) }))
+    }
+
+    private var content: some View {
         VStack(spacing: 20) {
             Capsule()
                 .fill(Color.secondary.opacity(0.4))
@@ -38,7 +43,7 @@ struct PlayerView: View {
 
                 VStack(spacing: 4) {
                     Text(player.chapterTitle)
-                        .font(.title3.bold())
+                        .font(.title2.bold())
                         .lineLimit(2)
                         .multilineTextAlignment(.center)
                     Text(book.displayTitle)
@@ -77,24 +82,25 @@ struct PlayerView: View {
             .padding(.horizontal, 28)
 
             HStack(spacing: 30) {
-                Button { player.previous() } label: {
+                Button { Haptic.tap(); player.previous() } label: {
                     Image(systemName: "backward.fill").font(.title2)
                 }
-                Button { player.skip(-Double(Prefs.skipBack)) } label: {
+                Button { Haptic.tap(); player.skip(-Double(Prefs.skipBack)) } label: {
                     Image(systemName: "gobackward.\(Prefs.skipBack)").font(.title)
                 }
-                Button { player.togglePlay() } label: {
+                Button { Haptic.strong(); player.togglePlay() } label: {
                     if player.isBuffering {
                         ProgressView().scaleEffect(1.6).frame(width: 64, height: 64)
                     } else {
                         Image(systemName: player.isPlaying ? "pause.circle.fill" : "play.circle.fill")
-                            .font(.system(size: 64))
+                            .font(.system(size: 72))
+                            .foregroundColor(.orange)
                     }
                 }
-                Button { player.skip(Double(Prefs.skipForward)) } label: {
+                Button { Haptic.tap(); player.skip(Double(Prefs.skipForward)) } label: {
                     Image(systemName: "goforward.\(Prefs.skipForward)").font(.title)
                 }
-                Button { player.next() } label: {
+                Button { Haptic.tap(); player.next() } label: {
                     Image(systemName: "forward.fill").font(.title2)
                 }
             }

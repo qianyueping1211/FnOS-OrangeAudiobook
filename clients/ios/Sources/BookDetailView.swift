@@ -66,6 +66,8 @@ struct BookDetailView: View {
             }
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(BlurBackdrop(url: book.flatMap { coverFor($0, width: 400) }))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let book = book {
@@ -95,7 +97,7 @@ struct BookDetailView: View {
         VStack(spacing: 12) {
             CoverView(url: coverFor(book, width: 600), corner: 14)
                 .frame(width: 200, height: 200)
-                .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+                .shadow(color: .black.opacity(0.3), radius: 18, y: 10)
             Text(book.displayTitle)
                 .font(.title2.bold())
                 .multilineTextAlignment(.center)
@@ -132,6 +134,8 @@ struct BookDetailView: View {
                 .padding(.vertical, 12)
             }
             .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .clipShape(Capsule())
             .disabled(chapters.isEmpty)
 
             if let d = book.description, !d.isEmpty {
@@ -244,6 +248,7 @@ struct BookDetailView: View {
     }
 
     private func toggleFavorite(_ b: Book) {
+        Haptic.tap()
         let now = !(b.isFavorite ?? false)
         book?.isFavorite = now
         Task {

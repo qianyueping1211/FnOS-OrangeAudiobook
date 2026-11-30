@@ -2,7 +2,7 @@ import SwiftUI
 
 struct CoverView: View {
     let url: URL?
-    var corner: CGFloat = 10
+    var corner: CGFloat = 12
     var badge: String? = nil
     var online = false
     var ratio: CGFloat = 1
@@ -53,6 +53,7 @@ struct CoverView: View {
                 RoundedRectangle(cornerRadius: corner, style: .continuous)
                     .stroke(Color.black.opacity(0.08), lineWidth: 0.5)
             )
+            .shadow(color: .black.opacity(0.12), radius: 6, y: 3)
     }
 }
 
@@ -111,50 +112,89 @@ struct BookRow: View {
     }
 }
 
+/// 封面模糊背景：播放页、详情页顶部用
+struct BlurBackdrop: View {
+    let url: URL?
+    var body: some View {
+        ZStack {
+            Color(.systemBackground)
+            AsyncImage(url: url) { phase in
+                if let img = phase.image {
+                    img.resizable().scaledToFill()
+                }
+            }
+            .blur(radius: 50)
+            .opacity(0.55)
+            LinearGradient(colors: [.clear, Color(.systemBackground)], startPoint: .top, endPoint: .bottom)
+        }
+        .clipped()
+        .ignoresSafeArea()
+    }
+}
+
+enum Haptic {
+    static func tap() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+    static func strong() { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+    static func done() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+}
+
 struct MiniPlayerBar: View {
     @ObservedObject private var player = PlayerManager.shared
 
     var body: some View {
         if let book = player.book {
-            HStack(spacing: 12) {
-                CoverView(url: coverFor(book, width: 150), corner: 6)
-                    .frame(width: 42, height: 42)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(player.chapterTitle)
-                        .font(.subheadline.weight(.medium))
-                        .lineLimit(1)
-                    Text(book.displayTitle)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                }
-                Spacer()
-                Button {
-                    player.togglePlay()
-                } label: {
-                    if player.isBuffering {
-                        ProgressView()
-                    } else {
-                        Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
-                            .font(.title2)
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    CoverView(url: coverFor(book, width: 150), corner: 8)
+                        .frame(width: 44, height: 44)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(player.chapterTitle)
+                            .font(.subheadline.weight(.semibold))
+                            .lineLimit(1)
+                        Text(book.displayTitle)
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
                     }
+                    Spacer()
+                    Button {
+                        Haptic.tap()
+                        player.togglePlay()
+                    } label: {
+                        if player.isBuffering {
+                            ProgressView()
+                        } else {
+                            Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                                .font(.title2)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                    .frame(width: 36)
+                    Button {
+                        Haptic.tap()
+                        player.next()
+                    } label: {
+                        Image(systemName: "forward.fill").font(.title3)
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.plain)
-                .frame(width: 36)
-                Button {
-                    player.next()
-                } label: {
-                    Image(systemName: "forward.fill").font(.title3)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                GeometryReader { g in
+                    Capsule().fill(Color.orange)
+                        .frame(width: g.size.width * CGFloat(min(1, max(0, player.currentTime / max(player.duration, 1)))), height: 2)
                 }
-                .buttonStyle(.plain)
+                .frame(height: 2)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 6)
             }
             .foregroundColor(.primary)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(.regularMaterial)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .shadow(color: .black.opacity(0.15), radius: 10, y: 3)
+            .padding(.horizontal, 12)
+            .padding(.bottom, 4)
             .contentShape(Rectangle())
             .onTapGesture { player.showFullPlayer = true }
-            .overlay(Divider(), alignment: .top)
         }
     }
 }
