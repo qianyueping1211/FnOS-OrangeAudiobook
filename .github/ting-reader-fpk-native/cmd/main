@@ -22,7 +22,6 @@ exec 9>"$TRIM_PKGVAR/run/control.lock"
 flock -x 9
 
 export RUST_LOG=info
-export FNNAS_GATEWAY_ONLY=1
 export FNNAS_FPK_INITIAL_ADMIN_LANGUAGE=1
 export FNNAS_FPK_INITIAL_TIME_ZONE=1
 GATEWAY_SOCKET="${TRIM_PKGVAR}/run/ting-reader.sock"
@@ -102,10 +101,25 @@ stop_process() {
     rm -f -- "$PID_FILE" "$GATEWAY_SOCKET"
 }
 
+# 除飞牛网关入口外，额外开放一个 TCP 端口，供 iOS 等原生客户端直连（使用听书自己的账号登录）。
+# 端口已被占用时退回只走网关，避免服务因端口冲突无法启动。
+configure_listener() {
+    local port="${TING_DIRECT_PORT:-3000}"
+    if (exec 3<>"/dev/tcp/127.0.0.1/${port}") 2>/dev/null; then
+        export FNNAS_GATEWAY_ONLY=1
+        log_msg "TCP port ${port} is already in use; gateway-only mode."
+    else
+        export TING_SERVER__HOST=0.0.0.0
+        export TING_SERVER__PORT="$port"
+        log_msg "Direct TCP port ${port} enabled alongside the fnOS gateway."
+    fi
+}
+
 start_process() {
     if status; then return 0; fi
     # Reap an unready previous service before starting another copy.
     stop_process
+    configure_listener
     if ! "$CMD" --help >/dev/null 2>> "$LOG_FILE"; then
         log_msg "Server executable check failed."
         return 1
@@ -125,7 +139,7 @@ start_process() {
             return 1
         fi
         if healthy; then
-            log_msg "Gateway ready; service UID $APP_UID, no TCP listener."
+            log_msg "Gateway ready; service UID $APP_UID."
             return 0
         fi
         sleep 1
