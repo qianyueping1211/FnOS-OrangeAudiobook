@@ -6,6 +6,18 @@ struct MineView: View {
     @State private var summary: HistorySummary?
     @State private var favCount: Int?
 
+    private var displayServer: String {
+        guard let comps = URLComponents(string: auth.server),
+              let scheme = comps.scheme,
+              let host = comps.host else {
+            return auth.server
+        }
+        if let port = comps.port {
+            return "\(scheme)://\(host):\(port)"
+        }
+        return "\(scheme)://\(host)"
+    }
+
     var body: some View {
         ScrollView {
             VStack(spacing: 16) {
@@ -23,7 +35,7 @@ struct MineView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(auth.username.isEmpty ? "听书用户" : auth.username)
                             .font(.title3.bold())
-                        Text(auth.server)
+                        Text(displayServer)
                             .font(.caption)
                             .foregroundColor(.secondary)
                             .lineLimit(1)
@@ -79,7 +91,7 @@ struct MineView: View {
                         HStack {
                             Text("服务器").font(.subheadline)
                             Spacer()
-                            Text(auth.server).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                            Text(displayServer).font(.caption).foregroundColor(.secondary).lineLimit(1)
                         }
                         .padding(.horizontal, 16)
                         .padding(.vertical, 13)

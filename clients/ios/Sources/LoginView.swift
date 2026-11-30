@@ -49,9 +49,6 @@ struct LoginView: View {
                                 disableAutocorrection: true,
                                 submit: .next
                             )
-                            Text("自动识别 http/https 与服务路径，无需手动填写内部端口或 /app/ting-reader。")
-                                .font(.caption2)
-                                .foregroundColor(.secondary)
                         }
 
                         VStack(alignment: .leading, spacing: DS.Space.sm) {

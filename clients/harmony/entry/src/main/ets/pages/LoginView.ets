@@ -73,9 +73,6 @@ export struct LoginView {
                 .fontWeight(FontWeight.Medium)
                 .fontColor(DSColor.TEXT_SECONDARY)
               DSTextField({ placeholder: '公网地址，如 nas.example.com:5666', text: $server })
-              Text('自动识别 http/https 与服务路径，无需手动写内部端口或 /app/ting-reader。')
-                .fontSize(11)
-                .fontColor(DSColor.TEXT_SECONDARY)
             }
             .alignItems(HorizontalAlign.Start)
             .width('100%')

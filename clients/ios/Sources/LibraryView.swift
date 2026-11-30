@@ -107,12 +107,6 @@ struct LibraryView: View {
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
-                    Picker("媒体库", selection: Binding(get: { settings.libraryId }, set: { settings.setLibrary($0) })) {
-                        Text("所有媒体库").tag(String?.none)
-                        ForEach(libs) { l in
-                            Text(l.name).tag(String?.some(l.id))
-                        }
-                    }
                     Picker("排序", selection: Binding(get: { settings.sortBy }, set: { settings.setSort($0) })) {
                         ForEach(Self.sortNames, id: \.key) { s in Text(s.name).tag(s.key) }
                     }

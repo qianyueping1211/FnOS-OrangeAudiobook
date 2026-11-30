@@ -50,6 +50,15 @@ export struct MineView {
     }
   }
 
+  private displayServerHost(): string {
+    const raw = this.server.trim();
+    const m = raw.match(/^(https?:\/\/[^\/]+)/i);
+    if (m && m[1]) {
+      return m[1];
+    }
+    return raw;
+  }
+
   build() {
     Scroll() {
       Column({ space: 18 }) {
@@ -74,7 +83,7 @@ export struct MineView {
               .fontSize(19)
               .fontWeight(FontWeight.Bold)
               .fontColor(DSColor.TEXT_PRIMARY)
-            Text(this.server)
+            Text(this.displayServerHost())
               .fontSize(12)
               .fontColor(DSColor.TEXT_SECONDARY)
               .maxLines(1)
@@ -133,17 +142,17 @@ export struct MineView {
             .width('100%')
             .padding({ left: 6 })
           Column() {
-            Row() {
+            Row({ space: 12 }) {
               Text('服务器').fontSize(15).fontColor(DSColor.TEXT_PRIMARY)
               Blank()
-              Text(this.server).fontSize(12).fontColor(DSColor.TEXT_SECONDARY).maxLines(1).layoutWeight(1).textAlign(TextAlign.End)
+              Text(this.displayServerHost()).fontSize(12).fontColor(DSColor.TEXT_SECONDARY).maxLines(1).layoutWeight(1).textAlign(TextAlign.End)
             }
             .padding({ left: 16, right: 16, top: 13, bottom: 13 })
             HairlineDivider({ leading: 16 })
             Row() {
               Text('App 版本').fontSize(15).fontColor(DSColor.TEXT_PRIMARY)
               Blank()
-              Text('1.2.0 (HarmonyOS 5.0+)').fontSize(13).fontColor(DSColor.TEXT_SECONDARY)
+              Text('1.2.1 (HarmonyOS 5.0+)').fontSize(13).fontColor(DSColor.TEXT_SECONDARY)
             }
             .padding({ left: 16, right: 16, top: 13, bottom: 13 })
           }

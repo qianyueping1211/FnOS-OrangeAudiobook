@@ -125,47 +125,80 @@ export struct LibraryView {
     return '';
   }
 
+  @Builder
+  filterMenuBuilder() {
+    Column({ space: 2 }) {
+      this.sortMenuRow('createdAt', '最近添加')
+      this.sortMenuRow('title', '书名')
+      this.sortMenuRow('author', '作者')
+      this.sortMenuRow('year', '年份')
+
+      Row()
+        .width('100%')
+        .height(0.5)
+        .backgroundColor(DSColor.DIVIDER)
+        .margin({ top: 4, bottom: 4 })
+
+      Row({ space: 10 }) {
+        if (this.viewMode !== 'list') {
+          DSIcon({ icon: $r('app.media.ic_check'), iconSize: 15, tint: DSColor.TEXT_PRIMARY })
+        } else {
+          Row().width(15).height(15)
+        }
+        DSIcon({ icon: $r('app.media.ic_grid'), iconSize: 16, tint: DSColor.ACCENT })
+        Text('网格显示')
+          .fontSize(15)
+          .fontColor(DSColor.TEXT_PRIMARY)
+          .layoutWeight(1)
+      }
+      .width(180)
+      .padding({ left: 12, right: 12, top: 11, bottom: 11 })
+      .onClick(() => {
+        SettingsStore.getInstance().setViewMode(this.viewMode === 'list' ? 'grid' : 'list');
+      })
+    }
+    .padding({ top: 6, bottom: 6 })
+    .backgroundColor('#1C1D24')
+    .borderRadius(14)
+  }
+
+  @Builder
+  sortMenuRow(key: string, label: string) {
+    Row({ space: 10 }) {
+      if (this.sortBy === key) {
+        DSIcon({ icon: $r('app.media.ic_check'), iconSize: 15, tint: DSColor.TEXT_PRIMARY })
+      } else {
+        Row().width(15).height(15)
+      }
+      Text(label)
+        .fontSize(15)
+        .fontWeight(this.sortBy === key ? FontWeight.Medium : FontWeight.Normal)
+        .fontColor(DSColor.TEXT_PRIMARY)
+        .layoutWeight(1)
+    }
+    .width(180)
+    .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+    .onClick(() => {
+      SettingsStore.getInstance().setSort(key);
+    })
+  }
+
   build() {
     Column() {
-      // 顶部大标题 + 排序/视图矢量工具栏
+      // 顶部大标题 + 右上角单一筛选菜单钮（1:1 对齐 iOS：排序 + 网格显示）
       Row() {
         Text('书架')
           .fontSize(30)
           .fontWeight(FontWeight.Bold)
           .fontColor(DSColor.TEXT_PRIMARY)
         Blank()
-        Row({ space: 8 }) {
-          Row({ space: 5 }) {
-            DSIcon({ icon: $r('app.media.ic_sort'), iconSize: 13, tint: DSColor.TEXT_SECONDARY })
-            Text(this.sortLabel())
-              .fontSize(12)
-              .fontWeight(FontWeight.Medium)
-              .fontColor(DSColor.TEXT_PRIMARY)
-          }
-          .height(32)
-          .padding({ left: 11, right: 11 })
-          .backgroundColor(DSColor.SURFACE)
-          .borderRadius(DSRadius.PILL)
-          .border({ width: 0.75, color: DSColor.STROKE })
-          .onClick(() => this.cycleSort())
-
-          Row() {
-            DSIcon({
-              icon: this.viewMode === 'list' ? $r('app.media.ic_grid') : $r('app.media.ic_chapters'),
-              iconSize: 18,
-              tint: DSColor.ACCENT
-            })
-          }
-          .width(34)
-          .height(34)
-          .justifyContent(FlexAlign.Center)
-          .backgroundColor(DSColor.SURFACE)
-          .borderRadius(17)
-          .border({ width: 0.75, color: DSColor.STROKE })
-          .onClick(() => {
-            SettingsStore.getInstance().setViewMode(this.viewMode === 'list' ? 'grid' : 'list');
-          })
+        Row() {
+          DSIcon({ icon: $r('app.media.ic_filter'), iconSize: 22, tint: DSColor.ACCENT })
         }
+        .width(38)
+        .height(38)
+        .justifyContent(FlexAlign.Center)
+        .bindMenu(this.filterMenuBuilder)
       }
       .width('100%')
       .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, top: DSSpace.STATUS_BAR + 6, bottom: 10 })
