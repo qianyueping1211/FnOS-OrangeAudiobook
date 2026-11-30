@@ -1,0 +1,74 @@
+name: Build iOS IPA
+
+# iOS 客户端的打包流程，和 fnOS 安装包（native-publish.yml）互不影响：
+# 只在 ios/ 目录变化时触发，发布的 Release 标签是 ios-build-N，且不会成为「最新版本」。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/build-ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15
+    defaults:
+      run:
+        working-directory: ios
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate project
+        run: xcodegen generate
+
+      - name: Archive (unsigned)
+        run: |
+          set -o pipefail
+          mkdir -p build
+          xcodebuild archive \
+            -project OrangeAudiobook.xcodeproj \
+            -scheme OrangeAudiobook \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -archivePath build/App.xcarchive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            2>&1 | tee build/xcodebuild.log | grep -E "error:|warning: unre|ARCHIVE|BUILD" || true
+          test -d build/App.xcarchive/Products/Applications/OrangeAudiobook.app
+
+      - name: Package IPA
+        run: |
+          mkdir -p Payload
+          cp -R build/App.xcarchive/Products/Applications/OrangeAudiobook.app Payload/
+          zip -qr OrangeAudiobook.ipa Payload
+          ls -lh OrangeAudiobook.ipa
+
+      - name: Show errors on failure
+        if: failure()
+        run: grep -E "error:" build/xcodebuild.log | head -50 || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OrangeAudiobook-ipa
+          path: ios/OrangeAudiobook.ipa
+          retention-days: 14
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "ios-build-${{ github.run_number }}" OrangeAudiobook.ipa \
+            --title "橙子听书 iOS build ${{ github.run_number }}" \
+            --notes "未签名 IPA，请使用 AltStore / SideStore / Sideloadly 等自行签名安装。" \
+            --latest=false
