@@ -176,7 +176,7 @@ struct ChapterManagerSheet: View {
                     drafts = initialChapters.enumerated().map { idx, ch in
                         ChapterDraft(
                             id: ch.id,
-                            title: ch.title ?? ch.displayTitle(index: idx),
+                            title: ch.title ?? ch.displayTitle(idx),
                             chapterIndex: ch.chapterIndex ?? (idx + 1),
                             isExtra: ch.isExtra ?? 0
                         )
