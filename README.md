@@ -8,4 +8,8 @@
 
 图标文件名和入口路径固定。仓库根目录 `image/` 仅为上游介绍文档，不会打包进应用。所有测试、界面检查和 FPK 构建由 GitHub Actions 完成。
 
+## 客户端
+
+除飞牛应用外，仓库还包含原生客户端，见 [`clients/`](clients/)。iOS 版在 Releases 中标签为 `ios-build-N`。接口约定见 [`docs/client-api.md`](docs/client-api.md)。
+
 历史 Python 版本备份在 [FnOS-OrangeAudiobook-Bak](https://github.com/qianyueping1211/FnOS-OrangeAudiobook-Bak)。

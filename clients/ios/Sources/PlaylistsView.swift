@@ -89,6 +89,8 @@ struct PlaylistDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var playlist: Playlist?
     @State private var confirmDelete = false
+    @State private var showRename = false
+    @State private var renameText = ""
     @State private var errorText: String?
 
     var body: some View {
@@ -114,6 +116,12 @@ struct PlaylistDetailView: View {
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
+                    Button {
+                        renameText = playlist?.title ?? ""
+                        showRename = true
+                    } label: {
+                        Label("重命名", systemImage: "pencil")
+                    }
                     Button(role: .destructive) {
                         confirmDelete = true
                     } label: {
@@ -123,6 +131,11 @@ struct PlaylistDetailView: View {
                     Image(systemName: "ellipsis.circle")
                 }
             }
+        }
+        .alert("重命名书单", isPresented: $showRename) {
+            TextField("书单名称", text: $renameText)
+            Button("保存") { rename() }
+            Button("取消", role: .cancel) {}
         }
         .confirmationDialog("确定要删除这个书单吗？书籍本身不会被删除。", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("删除书单", role: .destructive) { deleteList() }
@@ -145,6 +158,20 @@ struct PlaylistDetailView: View {
         Task {
             do {
                 try await APIClient.shared.raw("PUT", "/api/playlists/\(playlistId)", body: ["book_ids": ids])
+                await load()
+                onChange()
+            } catch {
+                errorText = error.localizedDescription
+            }
+        }
+    }
+
+    private func rename() {
+        let t = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        Task {
+            do {
+                try await APIClient.shared.raw("PUT", "/api/playlists/\(playlistId)", body: ["title": t])
                 await load()
                 onChange()
             } catch {

@@ -1,6 +1,6 @@
 # 橙子听书 iOS 客户端
 
-[橙子听书（FnOS-OrangeAudiobook）](https://github.com/qianyueping1211/FnOS-OrangeAudiobook) 的 iOS 原生客户端，SwiftUI 编写，仅包含听书功能，不含管理端。代码在本仓库的 `ios/` 目录。
+[橙子听书（FnOS-OrangeAudiobook）](https://github.com/qianyueping1211/FnOS-OrangeAudiobook) 的 iOS 原生客户端，SwiftUI 编写，仅包含听书功能，不含管理端。代码在本仓库的 `clients/ios/` 目录。
 
 ## 功能
 

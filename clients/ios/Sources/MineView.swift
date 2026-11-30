@@ -145,6 +145,7 @@ struct HistoryView: View {
     @State private var items: [RecentItem] = []
     @State private var summary: HistorySummary?
     @State private var loaded = false
+    @State private var confirmClear = false
 
     var body: some View {
         List {
@@ -171,13 +172,42 @@ struct HistoryView: View {
                     }
                 }
             }
+            .onDelete { offsets in remove(offsets) }
         }
         .listStyle(.plain)
         .navigationTitle("收听历史")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !items.isEmpty {
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button("清空") { confirmClear = true }
+                }
+            }
+        }
+        .confirmationDialog("清空全部收听历史？", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("清空", role: .destructive) { clearAll() }
+            Button("取消", role: .cancel) {}
+        }
         .safeAreaInset(edge: .bottom) { MiniPlayerBar() }
         .refreshable { await load() }
         .task { await load() }
+    }
+
+    private func remove(_ offsets: IndexSet) {
+        let ids = offsets.map { items[$0].bookId }
+        items.remove(atOffsets: offsets)
+        Task {
+            _ = try? await APIClient.shared.raw("POST", "/api/progress/recent/delete", body: ["book_ids": ids])
+            summary = await APIClient.shared.fetch(HistorySummary.self, "/api/history/summary")
+        }
+    }
+
+    private func clearAll() {
+        items = []
+        Task {
+            _ = try? await APIClient.shared.raw("POST", "/api/progress/recent/delete", body: ["all": true])
+            summary = await APIClient.shared.fetch(HistorySummary.self, "/api/history/summary")
+        }
     }
 
     private func load() async {
