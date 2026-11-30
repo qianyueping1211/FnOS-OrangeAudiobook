@@ -18,15 +18,12 @@ struct LoginView: View {
             ScrollView {
                 VStack(spacing: 22) {
                     VStack(spacing: 12) {
-                        ZStack {
-                            RoundedRectangle(cornerRadius: 24, style: .continuous)
-                                .fill(LinearGradient(colors: [Theme.accent, Color(red: 0.88, green: 0.32, blue: 0.08)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                                .frame(width: 84, height: 84)
-                                .shadow(color: Theme.accent.opacity(0.45), radius: 22, y: 10)
-                            Image(systemName: "headphones")
-                                .font(.system(size: 38, weight: .bold))
-                                .foregroundColor(.white)
-                        }
+                        Image("BrandLogo")
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: 84, height: 84)
+                            .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                            .shadow(color: Theme.accent.opacity(0.45), radius: 22, y: 10)
                         Text("橙子听书")
                             .font(.largeTitle.bold())
                         Text("连接你的飞牛 fnOS 有声书库")
