@@ -5,6 +5,7 @@ struct PlaylistsView: View {
     @State private var loaded = false
     @State private var showNew = false
     @State private var newTitle = ""
+    @State private var newDesc = ""
     @State private var errorText: String?
 
     var body: some View {
@@ -32,6 +33,7 @@ struct PlaylistsView: View {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Button {
                     newTitle = ""
+                    newDesc = ""
                     showNew = true
                 } label: {
                     Image(systemName: "plus.circle.fill")
@@ -39,10 +41,31 @@ struct PlaylistsView: View {
                 }
             }
         }
-        .alert("新建书单", isPresented: $showNew) {
-            TextField("书单名称", text: $newTitle)
-            Button("创建") { create() }
-            Button("取消", role: .cancel) {}
+        .sheet(isPresented: $showNew) {
+            NavigationStack {
+                VStack(spacing: 14) {
+                    DSTextField(placeholder: "书单名称", text: $newTitle, icon: "music.note.list", submit: .next)
+                    DSTextField(placeholder: "简介（可选）", text: $newDesc, icon: "text.alignleft", submit: .done)
+                    DSPrimaryButton(
+                        title: "创建书单",
+                        disabled: newTitle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ) {
+                        create()
+                    }
+                    .padding(.top, 4)
+                    Spacer()
+                }
+                .padding(18)
+                .background(SheetBackdrop())
+                .navigationTitle("新建书单")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        Button("取消") { showNew = false }.foregroundColor(.secondary)
+                    }
+                }
+            }
+            .presentationDetents([.height(280)])
         }
         .alert("出错了", isPresented: Binding(get: { errorText != nil }, set: { if !$0 { errorText = nil } })) {
             Button("好", role: .cancel) {}
@@ -74,9 +97,13 @@ struct PlaylistsView: View {
     private func create() {
         let t = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
+        let d = newDesc.trimmingCharacters(in: .whitespacesAndNewlines)
+        showNew = false
         Task {
             do {
-                try await APIClient.shared.raw("POST", "/api/playlists", body: ["title": t, "book_ids": [String]()])
+                var body: [String: Any] = ["title": t, "book_ids": [String]()]
+                if !d.isEmpty { body["description"] = d }
+                try await APIClient.shared.raw("POST", "/api/playlists", body: body)
                 await load()
             } catch {
                 errorText = error.localizedDescription
@@ -241,11 +268,19 @@ struct PlaylistDetailView: View {
         }
         .sheet(isPresented: $showEdit) {
             NavigationStack {
-                Form {
-                    TextField("书单名称", text: $renameText)
-                    TextField("描述（可选）", text: $editDesc, axis: .vertical).lineLimit(2...5)
+                VStack(spacing: 14) {
+                    DSTextField(placeholder: "书单名称", text: $renameText, icon: "music.note.list", submit: .next)
+                    DSTextField(placeholder: "简介（可选）", text: $editDesc, icon: "text.alignleft", submit: .done)
+                    DSPrimaryButton(
+                        title: "保存修改",
+                        disabled: renameText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ) {
+                        saveInfo()
+                    }
+                    .padding(.top, 4)
+                    Spacer()
                 }
-                .scrollContentBackground(.hidden)
+                .padding(18)
                 .background(SheetBackdrop())
                 .navigationTitle("编辑书单")
                 .navigationBarTitleDisplayMode(.inline)
@@ -253,12 +288,9 @@ struct PlaylistDetailView: View {
                     ToolbarItem(placement: .navigationBarLeading) {
                         Button("取消") { showEdit = false }.foregroundColor(.secondary)
                     }
-                    ToolbarItem(placement: .navigationBarTrailing) {
-                        Button("保存") { saveInfo() }.fontWeight(.semibold).foregroundColor(Theme.accent)
-                    }
                 }
             }
-            .presentationDetents([.medium])
+            .presentationDetents([.height(280)])
         }
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -282,11 +314,6 @@ struct PlaylistDetailView: View {
                     Image(systemName: "ellipsis.circle")
                 }
             }
-        }
-        .alert("重命名书单", isPresented: $showRename) {
-            TextField("书单名称", text: $renameText)
-            Button("保存") { rename() }
-            Button("取消", role: .cancel) {}
         }
         .confirmationDialog("确定要删除这个书单吗？书籍本身不会被删除。", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("删除书单", role: .destructive) { deleteList() }

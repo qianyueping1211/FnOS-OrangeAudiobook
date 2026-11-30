@@ -427,10 +427,26 @@ struct BookmarkManagerSheet: View {
                         .foregroundColor(Theme.accent)
                 }
             }
-            .alert("编辑备注", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
-                TextField("备注", text: $editNote)
-                Button("保存") { saveNote() }
-                Button("取消", role: .cancel) {}
+            .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
+                NavigationStack {
+                    VStack(spacing: 14) {
+                        DSTextField(placeholder: "书签备注（可选）", text: $editNote, icon: "pencil", submit: .done)
+                        DSPrimaryButton(title: "保存备注") {
+                            saveNote()
+                        }
+                        Spacer()
+                    }
+                    .padding(18)
+                    .background(SheetBackdrop())
+                    .navigationTitle("编辑备注")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .navigationBarLeading) {
+                            Button("取消") { editing = nil }.foregroundColor(.secondary)
+                        }
+                    }
+                }
+                .presentationDetents([.height(220)])
             }
             .task { await load() }
         }

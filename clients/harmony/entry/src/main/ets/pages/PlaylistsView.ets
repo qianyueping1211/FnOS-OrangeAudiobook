@@ -26,6 +26,7 @@ import {
 
 interface CreatePlaylistBody {
   title: string;
+  description?: string;
   book_ids: string[];
 }
 
@@ -50,6 +51,7 @@ export struct PlaylistsView {
   @State private lists: Playlist[] = [];
   @State private showCreate: boolean = false;
   @State private newTitle: string = '';
+  @State private newDesc: string = '';
   @State private refreshing: boolean = false;
 
   aboutToAppear(): void {
@@ -70,9 +72,13 @@ export struct PlaylistsView {
       return;
     }
     try {
-      const payload: CreatePlaylistBody = { title: t, book_ids: [] };
+      const desc = this.newDesc.trim();
+      const payload: CreatePlaylistBody = desc.length > 0
+        ? { title: t, description: desc, book_ids: [] }
+        : { title: t, book_ids: [] };
       await APIClient.getInstance().raw(http.RequestMethod.POST, '/api/playlists', undefined, payload);
       this.newTitle = '';
+      this.newDesc = '';
       this.showCreate = false;
       await this.load();
     } catch (_) {
@@ -181,7 +187,8 @@ export struct PlaylistsView {
               Text('新建书单').fontSize(16).fontWeight(FontWeight.Bold).fontColor(DSColor.TEXT_PRIMARY).layoutWeight(1).textAlign(TextAlign.Center)
               Text('创建').fontSize(15).fontWeight(FontWeight.Bold).fontColor(DSColor.ACCENT).onClick(() => { this.createPlaylist(); })
             }.width('100%')
-            DSTextField({ placeholder: '输入书单名称', text: $newTitle })
+            DSTextField({ placeholder: '书单名称', text: $newTitle })
+            DSTextField({ placeholder: '简介（可选）', text: $newDesc })
             DSPrimaryButton({ title: '创建书单', isDisabled: this.newTitle.trim().length === 0, onTap: () => { this.createPlaylist(); } })
           }
           .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, top: 18, bottom: 32 })
