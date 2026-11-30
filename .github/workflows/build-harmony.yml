@@ -1,0 +1,65 @@
+name: Build HarmonyOS HAP
+
+# 鸿蒙客户端的打包流程，和 fnOS 安装包 / iOS 打包互不影响：
+# 只在 clients/harmony/ 目录变化时触发，发布的 Release 标签为 harmony-v<版本>-build-<流水号>，且不会成为「最新版本」。
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'clients/harmony/**'
+      - '.github/workflows/build-harmony.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-harmony-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clients/harmony
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup HarmonyOS Command Line Tools
+        uses: ErBWs/setup-ohos@v2
+        with:
+          cache: true
+
+      - name: Install dependencies
+        run: ohpm install --all
+
+      - name: Build HAP (unsigned)
+        run: |
+          hvigorw clean assembleHap -p product=default -p buildMode=release --no-daemon
+          HAP=$(find entry/build -name "*.hap" | head -n 1)
+          test -n "$HAP"
+          cp "$HAP" OrangeAudiobook.hap
+          ls -lh OrangeAudiobook.hap
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OrangeAudiobook-hap
+          path: clients/harmony/OrangeAudiobook.hap
+          retention-days: 14
+
+      - name: Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -m1 '"versionName"' AppScope/app.json5 | sed -E 's/.*"versionName"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/')
+          TAG="harmony-v${VERSION}-build-${{ github.run_number }}"
+          TITLE="橙子听书 HarmonyOS v${VERSION} (build ${{ github.run_number }})"
+          NOTES=$(awk -v ver="## [${VERSION}]" '$0 == ver {flag=1; next} /^## \[/ && flag {exit} flag' CHANGELOG.md)
+          BODY=$(printf "%s\n\n未签名 HAP（HarmonyOS 5.0+ / API 12+），可用于编译验证或在 DevEco Studio / 签名工具中签名安装。" "$NOTES")
+          gh release create "$TAG" OrangeAudiobook.hap \
+            --title "$TITLE" \
+            --notes "$BODY" \
+            --latest=false
