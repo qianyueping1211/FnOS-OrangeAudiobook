@@ -152,7 +152,7 @@ export struct MineView {
             Row() {
               Text('App 版本').fontSize(15).fontColor(DSColor.TEXT_PRIMARY)
               Blank()
-              Text('1.2.3 (HarmonyOS 5.0+)').fontSize(13).fontColor(DSColor.TEXT_SECONDARY)
+              Text('1.2.4 (HarmonyOS 5.0+)').fontSize(13).fontColor(DSColor.TEXT_SECONDARY)
             }
             .padding({ left: 16, right: 16, top: 13, bottom: 13 })
           }

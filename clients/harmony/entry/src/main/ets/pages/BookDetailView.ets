@@ -17,6 +17,7 @@ import {
 import { PlayerManager } from '../core/PlayerManager';
 import { CoverView } from '../components/CommonViews';
 import { AddToPlaylistSheet } from './PlaylistsView';
+import { ChapterManagerSheet, ScrapeBookSheet } from './BookManageSheets';
 import {
   Book,
   BookmarkItem,
@@ -64,6 +65,8 @@ export struct BookDetailView {
   @State private isFav: boolean = false;
   @State private showAddPlaylist: boolean = false;
   @State private showEditBook: boolean = false;
+  @State private showChapterManager: boolean = false;
+  @State private showScrape: boolean = false;
   @State private editTitle: string = '';
   @State private editAuthor: string = '';
   @State private editNarrator: string = '';
@@ -240,6 +243,42 @@ export struct BookDetailView {
     }
   }
 
+  @Builder
+  manageMenuBuilder() {
+    Column({ space: 2 }) {
+      Row({ space: 10 }) {
+        DSIcon({ icon: $r('app.media.ic_edit'), iconSize: 16, tint: DSColor.ACCENT })
+        Text('编辑元数据').fontSize(15).fontColor(DSColor.TEXT_PRIMARY)
+      }
+      .width(168)
+      .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+      .onClick(() => this.openEditBook())
+
+      Row().width('100%').height(0.5).backgroundColor(DSColor.DIVIDER)
+
+      Row({ space: 10 }) {
+        DSIcon({ icon: $r('app.media.ic_chapters'), iconSize: 16, tint: DSColor.ACCENT })
+        Text('章节编辑').fontSize(15).fontColor(DSColor.TEXT_PRIMARY)
+      }
+      .width(168)
+      .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+      .onClick(() => { this.showChapterManager = true; })
+
+      Row().width('100%').height(0.5).backgroundColor(DSColor.DIVIDER)
+
+      Row({ space: 10 }) {
+        DSIcon({ icon: $r('app.media.ic_search'), iconSize: 16, tint: DSColor.ACCENT })
+        Text('在线刮削').fontSize(15).fontColor(DSColor.TEXT_PRIMARY)
+      }
+      .width(168)
+      .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+      .onClick(() => { this.showScrape = true; })
+    }
+    .padding({ top: 6, bottom: 6 })
+    .backgroundColor('#1C1D24')
+    .borderRadius(14)
+  }
+
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       // 1:1 对齐 iOS AmbientGlowBackdrop 沉浸式封面模糊光晕
@@ -268,7 +307,7 @@ export struct BookDetailView {
             .justifyContent(FlexAlign.Center)
             .backgroundColor('#1EFFFFFF')
             .borderRadius(18)
-            .onClick(() => this.openEditBook())
+            .bindMenu(this.manageMenuBuilder)
 
             Row() {
               DSIcon({ icon: $r('app.media.ic_plus'), iconSize: 18, tint: DSColor.TEXT_PRIMARY })
@@ -557,6 +596,23 @@ export struct BookDetailView {
         AddToPlaylistSheet({
           bookId: this.book.id,
           onClose: () => { this.showAddPlaylist = false; }
+        })
+      }
+
+      if (this.showChapterManager && this.book) {
+        ChapterManagerSheet({
+          bookId: this.book.id,
+          initialChapters: this.chapters,
+          onClose: () => { this.showChapterManager = false; },
+          onSaved: () => { this.load(); }
+        })
+      }
+
+      if (this.showScrape && this.book) {
+        ScrapeBookSheet({
+          book: this.book,
+          onClose: () => { this.showScrape = false; },
+          onApplied: () => { this.load(); }
         })
       }
 

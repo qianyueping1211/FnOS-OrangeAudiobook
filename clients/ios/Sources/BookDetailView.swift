@@ -13,6 +13,8 @@ struct BookDetailView: View {
     @State private var expanded = false
     @State private var showAddList = false
     @State private var showEditBook = false
+    @State private var showChapterManager = false
+    @State private var showScrape = false
     @State private var bookmarks: [BookmarkItem] = []
     @State private var tab = 0          // 0 正文 / 1 番外
     @State private var group = 0
@@ -70,10 +72,24 @@ struct BookDetailView: View {
             if let book = book {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     HStack(spacing: 14) {
-                        Button {
-                            showEditBook = true
+                        Menu {
+                            Button {
+                                showEditBook = true
+                            } label: {
+                                Label("编辑元数据", systemImage: "pencil")
+                            }
+                            Button {
+                                showChapterManager = true
+                            } label: {
+                                Label("章节编辑", systemImage: "list.bullet.rectangle")
+                            }
+                            Button {
+                                showScrape = true
+                            } label: {
+                                Label("在线刮削", systemImage: "sparkles")
+                            }
                         } label: {
-                            Image(systemName: "pencil")
+                            Image(systemName: "ellipsis.circle")
                         }
                         Button {
                             showAddList = true
@@ -95,6 +111,18 @@ struct BookDetailView: View {
         .sheet(isPresented: $showEditBook) {
             if let b = book {
                 EditBookSheet(book: b) {
+                    Task { await load() }
+                }
+            }
+        }
+        .sheet(isPresented: $showChapterManager) {
+            ChapterManagerSheet(bookId: bookId, initialChapters: chapters) {
+                Task { await load() }
+            }
+        }
+        .sheet(isPresented: $showScrape) {
+            if let b = book {
+                ScrapeBookSheet(book: b) {
                     Task { await load() }
                 }
             }
