@@ -119,12 +119,13 @@ jobs:
           TITLE="橙子听书 HarmonyOS v${VERSION} (build ${{ github.run_number }})"
           NOTES=$(awk -v ver="## [${VERSION}]" '$0 == ver {flag=1; next} /^## \[/ && flag {exit} flag' CHANGELOG.md)
           if [ "$SIGNED" = "true" ]; then
-            SUFFIX='已使用发布证书自动签名：`OrangeAudiobook.app` 可直接上传至华为 AGC 邀测（AppTest）或应用市场发布。'
+            SUFFIX='已使用发布证书自动签名：解压 `OrangeAudiobook-harmony-app.zip` 得到的 `OrangeAudiobook.app` 可直接上传至华为 AGC 邀测（AppTest）或应用市场发布。'
           else
             SUFFIX='未签名包（HarmonyOS 5.0+ / API 12+）。'
           fi
+          zip -q OrangeAudiobook-harmony-app.zip OrangeAudiobook.app
           BODY=$(printf "%s\n\n%s" "$NOTES" "$SUFFIX")
-          gh release create "$TAG" OrangeAudiobook.app OrangeAudiobook.hap \
+          gh release create "$TAG" OrangeAudiobook-harmony-app.zip OrangeAudiobook.hap \
             --title "$TITLE" \
             --notes "$BODY" \
             --latest=false
