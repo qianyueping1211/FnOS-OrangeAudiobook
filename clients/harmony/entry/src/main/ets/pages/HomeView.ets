@@ -109,11 +109,20 @@ export struct HomeView {
             .width('100%')
             .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, top: 8 })
 
-          // 搜索入口
-          Column() {
-            DSSearchField({ placeholder: '搜索书名、作者、演播者', text: $query })
+          // 点击直达搜索页的伪搜索栏（避免在首页输入却不跳搜索的困惑）
+          Row({ space: 8 }) {
+            Text('🔍').fontSize(14).opacity(0.6)
+            Text('搜索书名、作者、演播者')
+              .fontSize(15)
+              .fontColor(DSColor.TEXT_SECONDARY)
+              .layoutWeight(1)
           }
-          .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE })
+          .height(40)
+          .padding({ left: 12, right: 12 })
+          .margin({ left: DSSpace.PAGE, right: DSSpace.PAGE })
+          .backgroundColor(DSColor.SURFACE)
+          .borderRadius(DSRadius.INPUT)
+          .border({ width: 0.75, color: DSColor.STROKE })
           .onClick(() => {
             this.onOpenSubPage('search');
           })

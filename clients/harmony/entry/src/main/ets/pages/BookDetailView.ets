@@ -13,6 +13,7 @@ import {
 } from '../core/DesignSystem';
 import { PlayerManager } from '../core/PlayerManager';
 import { CoverView } from '../components/CommonViews';
+import { AddToPlaylistSheet } from './PlaylistsView';
 import {
   Book,
   BookmarkItem,
@@ -45,6 +46,7 @@ export struct BookDetailView {
   @State private group: number = 0;
   @State private ascending: boolean = true;
   @State private isFav: boolean = false;
+  @State private showAddPlaylist: boolean = false;
 
   private readonly groupSize: number = 50;
   private scroller: Scroller = new Scroller();
@@ -142,7 +144,8 @@ export struct BookDetailView {
   }
 
   build() {
-    Column() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column() {
       // 顶部导航栏
       Row() {
         Text('‹ 返回')
@@ -212,8 +215,8 @@ export struct BookDetailView {
                 }.layoutWeight(1)
 
                 DSSecondaryButton({
-                  title: this.isFav ? '已收藏' : '收藏',
-                  onTap: () => this.toggleFavorite()
+                  title: '＋ 书单',
+                  onTap: () => { this.showAddPlaylist = true; }
                 })
               }
               .width('100%')
@@ -262,6 +265,20 @@ export struct BookDetailView {
                     .fontColor(DSColor.TEXT_PRIMARY)
                 }
                 Blank()
+                DSChip({
+                  title: '定位当前',
+                  active: false,
+                  onTap: () => {
+                    const target = this.resumeIndex();
+                    const grps = this.currentGroups();
+                    for (let gi = 0; gi < grps.length; gi++) {
+                      if (grps[gi].includes(target)) {
+                        this.group = gi;
+                        break;
+                      }
+                    }
+                  }
+                })
                 DSChip({
                   title: this.ascending ? '正序 ↓' : '倒序 ↑',
                   active: false,
@@ -340,9 +357,19 @@ export struct BookDetailView {
         .layoutWeight(1)
         .scrollBar(BarState.Off)
       }
+      }
+      .width('100%')
+      .height('100%')
+      .backgroundColor(DSColor.CANVAS)
+
+      if (this.showAddPlaylist) {
+        AddToPlaylistSheet({
+          bookId: this.bookId,
+          onClose: () => { this.showAddPlaylist = false; }
+        })
+      }
     }
     .width('100%')
     .height('100%')
-    .backgroundColor(DSColor.CANVAS)
   }
 }

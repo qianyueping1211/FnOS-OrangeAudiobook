@@ -198,9 +198,11 @@ export struct DSSecondaryButton {
 export struct DSSearchField {
   @Prop placeholder: string = '搜索书名、作者、演播者';
   @Link text: string;
+  @Prop showSearchButton: boolean = false;
+  onSubmit: () => void = () => {};
 
   build() {
-    Row({ space: 8 }) {
+    Row({ space: 6 }) {
       Text('🔍')
         .fontSize(14)
         .opacity(0.6)
@@ -208,11 +210,15 @@ export struct DSSearchField {
         .placeholderColor(DSColor.TEXT_SECONDARY)
         .fontColor(DSColor.TEXT_PRIMARY)
         .fontSize(15)
+        .enterKeyType(EnterKeyType.Search)
         .backgroundColor(Color.Transparent)
         .layoutWeight(1)
         .height(DSHeight.SEARCH)
         .onChange((val: string) => {
           this.text = val;
+        })
+        .onSubmit(() => {
+          this.onSubmit();
         })
       if (this.text.length > 0) {
         Text('✕')
@@ -223,10 +229,24 @@ export struct DSSearchField {
             this.text = '';
           })
       }
+      if (this.showSearchButton) {
+        Text('搜索')
+          .fontSize(13)
+          .fontWeight(FontWeight.Bold)
+          .fontColor('#FFFFFF')
+          .padding({ left: 12, right: 12 })
+          .height(28)
+          .textAlign(TextAlign.Center)
+          .backgroundColor(DSColor.ACCENT)
+          .borderRadius(DSRadius.PILL)
+          .onClick(() => {
+            this.onSubmit();
+          })
+      }
     }
     .width('100%')
     .height(DSHeight.SEARCH)
-    .padding({ left: 12, right: 8 })
+    .padding({ left: 12, right: 6 })
     .backgroundColor(DSColor.SURFACE)
     .borderRadius(DSRadius.INPUT)
     .border({ width: 0.75, color: DSColor.STROKE })

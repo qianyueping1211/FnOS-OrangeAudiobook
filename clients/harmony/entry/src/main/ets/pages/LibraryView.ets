@@ -74,20 +74,41 @@ export struct LibraryView {
     }
   }
 
+  private sortLabel(): string {
+    if (this.sortBy === 'title') {
+      return '按书名';
+    }
+    if (this.sortBy === 'author') {
+      return '按作者';
+    }
+    if (this.sortBy === 'year') {
+      return '按年份';
+    }
+    return '最近添加';
+  }
+
+  private cycleSort(): void {
+    const order = ['createdAt', 'title', 'author', 'year'];
+    const idx = order.indexOf(this.sortBy);
+    const next = order[(idx + 1) % order.length];
+    SettingsStore.getInstance().setSort(next);
+  }
+
   build() {
     Column() {
-      // 顶部标题与视图切换
+      // 顶部标题与排序 / 视图切换
       Row() {
         Text('书架')
           .fontSize(28)
           .fontWeight(FontWeight.Bold)
           .fontColor(DSColor.TEXT_PRIMARY)
         Blank()
-        Row({ space: 10 }) {
-          Text('🔍')
-            .fontSize(18)
-            .padding(8)
-            .onClick(() => this.onOpenSearch())
+        Row({ space: 8 }) {
+          DSChip({
+            title: this.sortLabel(),
+            active: false,
+            onTap: () => this.cycleSort()
+          })
           Text(this.viewMode === 'list' ? '⊞' : '☰')
             .fontSize(20)
             .fontColor(DSColor.ACCENT)
@@ -99,6 +120,22 @@ export struct LibraryView {
       }
       .width('100%')
       .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, top: 8, bottom: 8 })
+
+      // 书架顶部搜索入口（与首页完全一致，点开直接搜书架+在线）
+      Row({ space: 8 }) {
+        Text('🔍').fontSize(14).opacity(0.6)
+        Text('在书架和在线书源中搜索')
+          .fontSize(15)
+          .fontColor(DSColor.TEXT_SECONDARY)
+          .layoutWeight(1)
+      }
+      .height(40)
+      .padding({ left: 12, right: 12 })
+      .margin({ left: DSSpace.PAGE, right: DSSpace.PAGE, bottom: 10 })
+      .backgroundColor(DSColor.SURFACE)
+      .borderRadius(DSRadius.INPUT)
+      .border({ width: 0.75, color: DSColor.STROKE })
+      .onClick(() => this.onOpenSearch())
 
       // 媒体库胶囊速切
       if (this.libs.length > 0) {

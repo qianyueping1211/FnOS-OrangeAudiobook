@@ -8,7 +8,7 @@ import { LibraryView } from './LibraryView';
 import { BookDetailView } from './BookDetailView';
 import { PlaylistsView, PlaylistDetailView } from './PlaylistsView';
 import { SearchResultsView } from './SearchResultsView';
-import { FavoritesListView, HistoryListView, MineView } from './MineView';
+import { BookmarkBooksPage, FavoritesListView, HistoryListView, MineView, PersonalizationPage } from './MineView';
 import { PlayerView } from './PlayerView';
 
 @Entry
@@ -83,6 +83,14 @@ struct Index {
                 HistoryListView({
                   onBack: () => { this.subPage = ''; },
                   onOpenBook: (id: string) => { this.detailBookId = id; }
+                })
+              } else if (this.subPage === 'bookmarks') {
+                BookmarkBooksPage({
+                  onBack: () => { this.subPage = ''; }
+                })
+              } else if (this.subPage === 'personalization') {
+                PersonalizationPage({
+                  onBack: () => { this.subPage = ''; }
                 })
               } else if (this.currentTab === 0) {
                 HomeView({
