@@ -246,12 +246,16 @@ struct PlaylistDetailView: View {
                     TextField("描述（可选）", text: $editDesc, axis: .vertical).lineLimit(2...5)
                 }
                 .scrollContentBackground(.hidden)
-                .background(PageBackdrop())
+                .background(SheetBackdrop())
                 .navigationTitle("编辑书单")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
-                    ToolbarItem(placement: .navigationBarLeading) { Button("取消") { showEdit = false } }
-                    ToolbarItem(placement: .navigationBarTrailing) { Button("保存") { saveInfo() } }
+                    ToolbarItem(placement: .navigationBarLeading) {
+                        Button("取消") { showEdit = false }.foregroundColor(.secondary)
+                    }
+                    ToolbarItem(placement: .navigationBarTrailing) {
+                        Button("保存") { saveInfo() }.fontWeight(.semibold).foregroundColor(Theme.accent)
+                    }
                 }
             }
             .presentationDetents([.medium])
@@ -400,7 +404,7 @@ struct AddToPlaylistSheet: View {
                 }
             }
             .scrollContentBackground(.hidden)
-            .background(PageBackdrop())
+            .background(SheetBackdrop())
             .navigationTitle("加入书单")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

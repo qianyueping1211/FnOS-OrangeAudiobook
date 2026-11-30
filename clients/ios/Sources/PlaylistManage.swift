@@ -27,13 +27,13 @@ struct PlaylistManageSheet: View {
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 10) {
+            VStack(spacing: DS.Space.md) {
                 OrangeSegmentedControl(
                     titles: ["已选 (\(selected.count))", "搜索添加"],
                     selection: $tab
                 )
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
+                .padding(.horizontal, DS.Space.page)
+                .padding(.top, 4)
 
                 if tab == 0 {
                     selectedList
@@ -41,16 +41,18 @@ struct PlaylistManageSheet: View {
                     searchList
                 }
             }
-            .background(PageBackdrop())
+            .background(SheetBackdrop())
             .navigationTitle("管理内容")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button("取消") { dismiss() }
+                        .foregroundColor(.secondary)
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button(saving ? "保存中…" : "保存") { save() }
                         .fontWeight(.semibold)
+                        .foregroundColor(Theme.accent)
                         .disabled(saving)
                 }
             }

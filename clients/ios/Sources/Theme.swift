@@ -56,6 +56,16 @@ struct PageBackdrop: View {
     }
 }
 
+/// 方案 B 弹窗专用纯色背景：干净统一底色，不带左上角径向光斑（避免 Sheet 顶部出现发棕污渍感）
+struct SheetBackdrop: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        Theme.canvas(scheme)
+            .ignoresSafeArea()
+    }
+}
+
 struct GlassSurfaceModifier: ViewModifier {
     @Environment(\.colorScheme) private var scheme
     var cornerRadius: CGFloat = 16
@@ -92,14 +102,14 @@ struct HairlineDivider: View {
     }
 }
 
-/// 统一全应用胶囊分段切换控件（取代所有原生灰色 SegmentedPicker）
+/// 统一全应用胶囊分段切换控件（严格 34pt 高度，取代所有原生灰色 SegmentedPicker）
 struct OrangeSegmentedControl: View {
     let titles: [String]
     @Binding var selection: Int
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 3) {
             ForEach(titles.indices, id: \.self) { idx in
                 let active = (selection == idx)
                 Button {
@@ -109,10 +119,10 @@ struct OrangeSegmentedControl: View {
                     }
                 } label: {
                     Text(titles[idx])
-                        .font(.caption.weight(active ? .bold : .medium))
+                        .font(.system(size: 13, weight: active ? .semibold : .medium))
                         .foregroundColor(active ? .white : .secondary)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
+                        .frame(height: 28)
                         .background(
                             Capsule()
                                 .fill(active ? Theme.accent : Color.clear)
@@ -122,6 +132,7 @@ struct OrangeSegmentedControl: View {
             }
         }
         .padding(3)
+        .frame(height: 34)
         .background(
             Capsule()
                 .fill(scheme == .dark ? Color.white.opacity(0.07) : Color(.secondarySystemFill))
