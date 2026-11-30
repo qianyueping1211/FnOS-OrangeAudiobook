@@ -3,6 +3,7 @@ import { APIClient } from '../core/APIClient';
 import {
   DSChip,
   DSColor,
+  DSIcon,
   DSPrimaryButton,
   DSRadius,
   DSSpace,
@@ -14,6 +15,13 @@ import { PlayerManager } from '../core/PlayerManager';
 import { CoverView } from '../components/CommonViews';
 import { VinylCover } from '../components/VinylCover';
 import { BookmarkItem, Chapter, chapterDisplayTitle, creditDedup, formatTime } from '../model/Models';
+
+interface CreateBookmarkBody {
+  book_id: string;
+  chapter_id: string;
+  position: number;
+  note: string;
+}
 
 @Component
 export struct PlayerView {
@@ -47,7 +55,7 @@ export struct PlayerView {
   @State private newBookmarkNote: string = '';
   @State private chapterGroup: number = 0;
 
-  private readonly rates: number[] = [0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+  private readonly rates: number[] = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0];
   private readonly groupSize: number = 50;
 
   private safeDuration(): number {
@@ -68,11 +76,11 @@ export struct PlayerView {
     if (!pm.book || pm.index < 0 || pm.index >= pm.chapters.length) {
       return;
     }
-    const body: Record<string, Object> = {
-      'book_id': pm.book.id,
-      'chapter_id': pm.chapters[pm.index].id,
-      'position': this.currentTime,
-      'note': this.newBookmarkNote.trim()
+    const body: CreateBookmarkBody = {
+      book_id: pm.book.id,
+      chapter_id: pm.chapters[pm.index].id,
+      position: this.currentTime,
+      note: this.newBookmarkNote.trim()
     };
     try {
       await APIClient.getInstance().raw(http.RequestMethod.POST, '/api/bookmarks', undefined, body);
@@ -93,22 +101,31 @@ export struct PlayerView {
             .height('100%')
             .objectFit(ImageFit.Cover)
             .blur(85)
-            .opacity(0.28)
+            .opacity(0.32)
         }
         Column()
           .width('100%')
           .height('100%')
           .linearGradient({
             angle: 180,
-            colors: [['#330D0E12', 0.0], ['#C80D0E12', 0.48], ['#FF0D0E12', 0.78]]
+            colors: [['#2E0D0E12', 0.0], ['#C40D0E12', 0.48], ['#FF0D0E12', 0.80]]
           })
       }
       .width('100%')
       .height('100%')
 
-      // 主播放界面
+      // 主播放界面（1:1 对齐 iOS PlayerView）
       Column({ space: 14 }) {
-        // 顶部栏：下拉关闭 + 书名居中 + 大封面/黑胶切换
+        // 顶部居中下拉拖拽条
+        Row()
+          .width(40)
+          .height(5)
+          .borderRadius(3)
+          .backgroundColor('#52FFFFFF')
+          .margin({ top: DSSpace.STATUS_BAR + 4 })
+          .onClick(() => { this.showFull = false; })
+
+        // 顶部栏：左侧「大封面 / 黑胶」+ 中间书名绝对居中 + 右侧下拉关闭矢量钮
         Stack({ alignContent: Alignment.Center }) {
           Text(this.bookTitle)
             .fontSize(13)
@@ -116,26 +133,16 @@ export struct PlayerView {
             .fontColor('#B3FFFFFF')
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .padding({ left: 100, right: 100 })
+            .padding({ left: 108, right: 64 })
 
           Row() {
-            Text('⌄')
-              .fontSize(26)
-              .fontColor('#CCFFFFFF')
-              .width(44)
-              .height(44)
-              .textAlign(TextAlign.Center)
-              .onClick(() => { this.showFull = false; })
-
-            Blank()
-
             Row({ space: 2 }) {
               Text('大封面')
                 .fontSize(11)
                 .fontWeight(this.visual !== 'vinyl' ? FontWeight.Bold : FontWeight.Normal)
                 .fontColor(this.visual !== 'vinyl' ? '#FFFFFF' : '#99FFFFFF')
                 .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-                .backgroundColor(this.visual !== 'vinyl' ? '#2EFFFFFF' : Color.Transparent)
+                .backgroundColor(this.visual !== 'vinyl' ? '#32FFFFFF' : Color.Transparent)
                 .borderRadius(DSRadius.PILL)
                 .onClick(() => { this.visual = 'classic'; })
 
@@ -144,18 +151,31 @@ export struct PlayerView {
                 .fontWeight(this.visual === 'vinyl' ? FontWeight.Bold : FontWeight.Normal)
                 .fontColor(this.visual === 'vinyl' ? '#FFFFFF' : '#99FFFFFF')
                 .padding({ left: 9, right: 9, top: 4, bottom: 4 })
-                .backgroundColor(this.visual === 'vinyl' ? '#2EFFFFFF' : Color.Transparent)
+                .backgroundColor(this.visual === 'vinyl' ? '#32FFFFFF' : Color.Transparent)
                 .borderRadius(DSRadius.PILL)
                 .onClick(() => { this.visual = 'vinyl'; })
             }
             .padding(3)
             .backgroundColor('#1AFFFFFF')
+            .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THIN)
             .borderRadius(DSRadius.PILL)
+
+            Blank()
+
+            Row() {
+              DSIcon({ icon: $r('app.media.ic_chevron_down'), iconSize: 22, tint: '#D9FFFFFF' })
+            }
+            .width(38)
+            .height(38)
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor('#18FFFFFF')
+            .borderRadius(19)
+            .onClick(() => { this.showFull = false; })
           }
           .width('100%')
         }
         .width('100%')
-        .padding({ left: 14, right: 20, top: 40 })
+        .padding({ left: DSSpace.PLAYER_PAGE, right: DSSpace.PLAYER_PAGE })
 
         Blank()
 
@@ -163,10 +183,10 @@ export struct PlayerView {
         if (this.visual === 'vinyl') {
           VinylCover({ url: this.bookCover, playing: this.isPlaying, discSize: 256 })
         } else {
-          CoverView({ url: this.bookCover, corner: DSRadius.COVER_XL, coverSize: 296 })
+          CoverView({ url: this.bookCover, corner: DSRadius.COVER_XL, coverSize: 300 })
             .scale({ x: this.isPlaying ? 1.0 : 0.90, y: this.isPlaying ? 1.0 : 0.90 })
             .animation({ duration: 360, curve: Curve.EaseOut })
-            .shadow({ radius: 32, color: '#88000000', offsetY: 16 })
+            .shadow({ radius: 34, color: '#99000000', offsetY: 16 })
         }
 
         Blank()
@@ -190,26 +210,37 @@ export struct PlayerView {
           .layoutWeight(1)
 
           Row({ space: 10 }) {
-            Text(this.isFav ? '♥' : '♡')
-              .fontSize(18)
-              .fontColor(this.isFav ? DSColor.ACCENT : '#FFFFFF')
-              .width(38)
-              .height(38)
-              .textAlign(TextAlign.Center)
-              .backgroundColor('#1CFFFFFF')
-              .borderRadius(19)
-              .border({ width: 0.75, color: '#24FFFFFF' })
-              .onClick(() => PlayerManager.getInstance().toggleCurrentBookFavorite())
+            Row() {
+              DSIcon({
+                icon: this.isFav ? $r('app.media.ic_heart_fill') : $r('app.media.ic_heart'),
+                iconSize: 18,
+                tint: this.isFav ? DSColor.ACCENT : '#FFFFFF'
+              })
+            }
+            .width(38)
+            .height(38)
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor('#1AFFFFFF')
+            .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THIN)
+            .borderRadius(19)
+            .border({ width: 0.75, color: '#26FFFFFF' })
+            .onClick(() => PlayerManager.getInstance().toggleCurrentBookFavorite())
 
-            Text('🔖')
-              .fontSize(16)
-              .width(38)
-              .height(38)
-              .textAlign(TextAlign.Center)
-              .backgroundColor('#1CFFFFFF')
-              .borderRadius(19)
-              .border({ width: 0.75, color: '#24FFFFFF' })
-              .onClick(() => { this.activeSheet = 'bookmarks'; })
+            Row() {
+              DSIcon({
+                icon: this.chapterBookmarks.length > 0 ? $r('app.media.ic_bookmark_fill') : $r('app.media.ic_bookmark'),
+                iconSize: 18,
+                tint: this.chapterBookmarks.length > 0 ? DSColor.ACCENT : '#FFFFFF'
+              })
+            }
+            .width(38)
+            .height(38)
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor('#1AFFFFFF')
+            .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THIN)
+            .borderRadius(19)
+            .border({ width: 0.75, color: '#26FFFFFF' })
+            .onClick(() => { this.activeSheet = 'bookmarks'; })
           }
         }
         .width('100%')
@@ -260,81 +291,98 @@ export struct PlayerView {
         }
         .padding({ left: DSSpace.PLAYER_PAGE, right: DSSpace.PLAYER_PAGE })
 
-        // 主播放控制区
+        // 主播放控制区（纯白矢量图标 + 72vp 大白圆）
         Row({ space: 22 }) {
-          Text('⏮')
-            .fontSize(22)
-            .fontColor('#FFFFFF')
-            .width(44)
-            .height(44)
-            .textAlign(TextAlign.Center)
-            .onClick(() => PlayerManager.getInstance().previous())
+          Row() {
+            DSIcon({ icon: $r('app.media.ic_prev'), iconSize: 22, tint: '#FFFFFF' })
+          }
+          .width(44)
+          .height(44)
+          .justifyContent(FlexAlign.Center)
+          .onClick(() => PlayerManager.getInstance().previous())
 
-          Text(`↺${this.skipBack}`)
-            .fontSize(16)
-            .fontWeight(FontWeight.Bold)
-            .fontColor('#FFFFFF')
-            .width(48)
-            .height(44)
-            .textAlign(TextAlign.Center)
-            .onClick(() => PlayerManager.getInstance().skip(-this.skipBack))
+          Stack({ alignContent: Alignment.Center }) {
+            DSIcon({ icon: $r('app.media.ic_skip_back'), iconSize: 30, tint: '#FFFFFF' })
+            Text(`${this.skipBack}`)
+              .fontSize(9)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#FFFFFF')
+              .margin({ top: 3 })
+          }
+          .width(44)
+          .height(44)
+          .onClick(() => PlayerManager.getInstance().skip(-this.skipBack))
 
           Stack({ alignContent: Alignment.Center }) {
             Circle()
               .width(72)
               .height(72)
               .fill('#FFFFFF')
-              .shadow({ radius: 16, color: '#55000000', offsetY: 6 })
+              .shadow({ radius: 18, color: '#66000000', offsetY: 6 })
             if (this.isBuffering) {
               LoadingProgress().width(28).height(28).color(DSColor.CANVAS)
             } else {
-              Text(this.isPlaying ? '⏸' : '▶')
-                .fontSize(26)
-                .fontColor(DSColor.CANVAS)
+              DSIcon({
+                icon: this.isPlaying ? $r('app.media.ic_pause') : $r('app.media.ic_play'),
+                iconSize: 28,
+                tint: DSColor.CANVAS
+              })
                 .margin({ left: this.isPlaying ? 0 : 3 })
             }
           }
           .onClick(() => PlayerManager.getInstance().togglePlay())
 
-          Text(`${this.skipForward}↻`)
-            .fontSize(16)
-            .fontWeight(FontWeight.Bold)
-            .fontColor('#FFFFFF')
-            .width(48)
-            .height(44)
-            .textAlign(TextAlign.Center)
-            .onClick(() => PlayerManager.getInstance().skip(this.skipForward))
+          Stack({ alignContent: Alignment.Center }) {
+            DSIcon({ icon: $r('app.media.ic_skip_forward'), iconSize: 30, tint: '#FFFFFF' })
+            Text(`${this.skipForward}`)
+              .fontSize(9)
+              .fontWeight(FontWeight.Bold)
+              .fontColor('#FFFFFF')
+              .margin({ top: 3 })
+          }
+          .width(44)
+          .height(44)
+          .onClick(() => PlayerManager.getInstance().skip(this.skipForward))
 
-          Text('⏭')
-            .fontSize(22)
-            .fontColor('#FFFFFF')
-            .width(44)
-            .height(44)
-            .textAlign(TextAlign.Center)
-            .onClick(() => PlayerManager.getInstance().next())
+          Row() {
+            DSIcon({ icon: $r('app.media.ic_next'), iconSize: 22, tint: '#FFFFFF' })
+          }
+          .width(44)
+          .height(44)
+          .justifyContent(FlexAlign.Center)
+          .onClick(() => PlayerManager.getInstance().next())
         }
         .justifyContent(FlexAlign.Center)
         .width('100%')
         .padding({ top: 4, bottom: 4 })
 
-        // 底部毛玻璃工具坞
+        // 底部毛玻璃工具坞（22vp 大圆角 + 原生模糊 + 矢量图标）
         Row() {
-          this.dockBtn('⚡', this.rateText(this.rate), Math.abs(this.rate - 1.0) > 0.01, () => { this.activeSheet = 'rate'; })
-          this.dockBtn('🌙', this.sleepLabel, this.sleepActive, () => { this.activeSheet = 'sleep'; })
-          this.dockBtn('🔖', this.bookmarkCount > 0 ? `书签 ${this.bookmarkCount}` : '书签', false, () => { this.activeSheet = 'bookmarks'; })
-          this.dockBtn('☰', '章节', false, () => { this.activeSheet = 'chapters'; })
+          this.dockBtn($r('app.media.ic_speed'), this.rateText(this.rate), Math.abs(this.rate - 1.0) > 0.01, () => { this.activeSheet = 'rate'; })
+          this.dockBtn($r('app.media.ic_moon'), this.sleepLabel, this.sleepActive, () => { this.activeSheet = 'sleep'; })
+          this.dockBtn($r('app.media.ic_bookmark'), this.bookmarkCount > 0 ? `书签 ${this.bookmarkCount}` : '书签', false, () => { this.activeSheet = 'bookmarks'; })
+          this.dockBtn($r('app.media.ic_chapters'), '章节', false, () => { this.activeSheet = 'chapters'; })
         }
         .width('100%')
-        .padding({ top: 10, bottom: 10 })
+        .padding({ top: 11, bottom: 11 })
         .backgroundColor('#14FFFFFF')
-        .borderRadius(DSRadius.FLOATING)
-        .border({ width: 0.75, color: '#1FFFFFFF' })
-        .margin({ left: DSSpace.PLAYER_PAGE, right: DSSpace.PLAYER_PAGE, bottom: 32 })
+        .backgroundBlurStyle(BlurStyle.COMPONENT_ULTRA_THIN)
+        .borderRadius(22)
+        .border({ width: 0.75, color: '#24FFFFFF' })
+        .margin({ left: DSSpace.PLAYER_PAGE, right: DSSpace.PLAYER_PAGE, bottom: 28 })
       }
       .width('100%')
       .height('100%')
+      .gesture(
+        SwipeGesture({ direction: SwipeDirection.Vertical })
+          .onAction((event: GestureEvent) => {
+            if (event.angle > 45 && event.angle < 135) {
+              this.showFull = false;
+            }
+          })
+      )
 
-      // 底部弹出子面板（纯色 SheetBackdrop）
+      // 底部弹出子面板（纯色深底 SheetBackdrop）
       if (this.activeSheet.length > 0) {
         Column() {
           Column()
@@ -366,7 +414,7 @@ export struct PlayerView {
                     .fontWeight(FontWeight.Bold)
                     .fontColor(Math.abs(this.rate - r) < 0.01 ? '#FFFFFF' : DSColor.TEXT_PRIMARY)
                     .width('31%')
-                    .height(48)
+                    .height(46)
                     .textAlign(TextAlign.Center)
                     .backgroundColor(Math.abs(this.rate - r) < 0.01 ? DSColor.ACCENT : DSColor.SURFACE)
                     .borderRadius(DSRadius.BUTTON)
@@ -444,14 +492,14 @@ export struct PlayerView {
                           Text(b.chapter_title ?? '章节').fontSize(14).fontColor(DSColor.TEXT_PRIMARY).maxLines(1)
                           Text(`${formatTime(b.position)}${b.note ? ' · ' + b.note : ''}`).fontSize(12).fontColor(DSColor.ACCENT)
                         }.alignItems(HorizontalAlign.Start).layoutWeight(1)
-                        Text('▶').fontColor(DSColor.ACCENT)
+                        DSIcon({ icon: $r('app.media.ic_play'), iconSize: 15, tint: DSColor.ACCENT })
                       }
                       .padding({ top: 10, bottom: 10 })
                       .onClick(() => {
                         const pm = PlayerManager.getInstance();
-                        const ci = pm.chapters.findIndex((c: Chapter) => c.id === b.chapter_id);
-                        if (ci >= 0) {
-                          pm.load(ci, b.position);
+                        const chIdx = pm.chapters.findIndex((c: Chapter) => c.id === b.chapter_id);
+                        if (chIdx >= 0 && pm.book) {
+                          pm.start(pm.book, pm.chapters, chIdx, b.position).catch(() => {});
                           this.activeSheet = '';
                         }
                       })
@@ -461,39 +509,17 @@ export struct PlayerView {
                     }
                   }
                 }, (b: BookmarkItem) => b.id)
-              }.height(220)
+              }
+              .height(220)
             } else if (this.activeSheet === 'chapters') {
-              List() {
-                ForEach(PlayerManager.getInstance().chapters, (ch: Chapter, idx: number) => {
-                  ListItem() {
-                    Column() {
-                      Row() {
-                        Text(chapterDisplayTitle(ch, idx + 1))
-                          .fontSize(14)
-                          .fontWeight(idx === this.currentIndex ? FontWeight.Bold : FontWeight.Normal)
-                          .fontColor(idx === this.currentIndex ? DSColor.ACCENT : DSColor.TEXT_PRIMARY)
-                          .maxLines(1)
-                          .layoutWeight(1)
-                        if (idx === this.currentIndex) {
-                          Text('ılıl').fontSize(12).fontColor(DSColor.ACCENT)
-                        }
-                      }
-                      .padding({ top: 12, bottom: 12 })
-                      .onClick(() => {
-                        PlayerManager.getInstance().load(idx, 0);
-                        this.activeSheet = '';
-                      })
-                      HairlineDivider({ leading: 0 })
-                    }
-                  }
-                }, (ch: Chapter) => ch.id)
-              }.height(320)
+              this.chapterSheetBody()
             }
           }
           .width('100%')
-          .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, top: 18, bottom: 32 })
-          .backgroundColor(DSColor.CANVAS)
-          .borderRadius({ topLeft: 22, topRight: 22 })
+          .padding({ left: 18, right: 18, top: 18, bottom: 32 })
+          .backgroundColor('#16181F')
+          .borderRadius({ topLeft: 24, topRight: 24 })
+          .border({ width: { top: 0.75 }, color: '#22FFFFFF' })
         }
         .width('100%')
         .height('100%')
@@ -501,6 +527,7 @@ export struct PlayerView {
     }
     .width('100%')
     .height('100%')
+    .backgroundColor(DSColor.CANVAS)
   }
 
   private sheetTitle(): string {
@@ -508,21 +535,101 @@ export struct PlayerView {
       return '播放倍速';
     }
     if (this.activeSheet === 'sleep') {
-      return '定时关闭';
+      return '睡眠定时';
     }
     if (this.activeSheet === 'bookmarks') {
-      return '书签管理';
+      return '本书书签';
     }
-    return '章节列表';
+    return `章节列表 (${PlayerManager.getInstance().chapters.length})`;
   }
 
   @Builder
-  dockBtn(icon: string, label: string, active: boolean, action: () => void) {
+  dockBtn(icon: Resource, title: string, active: boolean, onTap: () => void) {
     Column({ space: 4 }) {
-      Text(icon).fontSize(16).fontColor(active ? DSColor.ACCENT : '#CCFFFFFF')
-      Text(label).fontSize(11).fontColor(active ? DSColor.ACCENT : '#B3FFFFFF')
+      DSIcon({ icon: icon, iconSize: 19, tint: active ? DSColor.ACCENT : '#CCFFFFFF' })
+      Text(title)
+        .fontSize(11)
+        .fontColor(active ? DSColor.ACCENT : '#99FFFFFF')
+        .maxLines(1)
     }
     .layoutWeight(1)
-    .onClick(() => action())
+    .onClick(() => onTap())
+  }
+
+  @Builder
+  chapterSheetBody() {
+    Column({ space: 10 }) {
+      if (PlayerManager.getInstance().chapters.length > this.groupSize) {
+        Scroll() {
+          Row({ space: 8 }) {
+            ForEach(this.chapterGroupStarts(), (start: number, gIdx: number) => {
+              DSChip({
+                title: `${start + 1}-${Math.min(start + this.groupSize, PlayerManager.getInstance().chapters.length)}`,
+                active: this.chapterGroup === gIdx,
+                onTap: () => { this.chapterGroup = gIdx; }
+              })
+            }, (start: number) => `cg_${start}`)
+          }
+        }
+        .scrollable(ScrollDirection.Horizontal)
+        .scrollBar(BarState.Off)
+      }
+
+      List() {
+        ForEach(this.currentGroupChapters(), (idx: number) => {
+          ListItem() {
+            Column() {
+              Row({ space: 10 }) {
+                if (this.currentIndex === idx) {
+                  DSIcon({ icon: $r('app.media.ic_waveform'), iconSize: 14, tint: DSColor.ACCENT })
+                } else {
+                  Text(`${idx + 1}`)
+                    .fontSize(12)
+                    .fontColor(DSColor.TEXT_SECONDARY)
+                    .width(26)
+                }
+                Text(chapterDisplayTitle(PlayerManager.getInstance().chapters[idx], idx))
+                  .fontSize(14)
+                  .fontWeight(this.currentIndex === idx ? FontWeight.Bold : FontWeight.Normal)
+                  .fontColor(this.currentIndex === idx ? DSColor.ACCENT : DSColor.TEXT_PRIMARY)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1)
+              }
+              .padding({ top: 12, bottom: 12 })
+              .onClick(() => {
+                const pm = PlayerManager.getInstance();
+                if (pm.book) {
+                  pm.start(pm.book, pm.chapters, idx, 0).catch(() => {});
+                }
+                this.activeSheet = '';
+              })
+              HairlineDivider({ leading: 36 })
+            }
+          }
+        }, (idx: number) => `pch_${idx}`)
+      }
+      .height(300)
+    }
+  }
+
+  private chapterGroupStarts(): number[] {
+    const total = PlayerManager.getInstance().chapters.length;
+    const out: number[] = [];
+    for (let i = 0; i < total; i += this.groupSize) {
+      out.push(i);
+    }
+    return out;
+  }
+
+  private currentGroupChapters(): number[] {
+    const total = PlayerManager.getInstance().chapters.length;
+    const start = this.chapterGroup * this.groupSize;
+    const end = Math.min(start + this.groupSize, total);
+    const out: number[] = [];
+    for (let i = start; i < end; i++) {
+      out.push(i);
+    }
+    return out;
   }
 }

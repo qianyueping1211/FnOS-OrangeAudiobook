@@ -1,4 +1,4 @@
-import { DSColor, DSRadius, DSSpace } from '../core/DesignSystem';
+import { DSColor, DSIcon, DSRadius, DSSpace } from '../core/DesignSystem';
 import { PlayerManager } from '../core/PlayerManager';
 import { Book, bookDisplayTitle, creditDedup } from '../model/Models';
 import { APIClient } from '../core/APIClient';
@@ -8,7 +8,7 @@ export struct CoverView {
   @Prop url: string = '';
   @Prop corner: number = DSRadius.COVER_MD;
   @Prop badge: string = '';
-  @Prop coverSize: number = 120;
+  @Prop coverSize: number = 120; // <= 0 表示自适应父容器宽度 100% + aspectRatio
   @Prop aspect: number = 1; // 1 = 方形，0.75 = 竖版 3:4
 
   build() {
@@ -21,13 +21,12 @@ export struct CoverView {
           .alt($r('app.media.icon'))
       } else {
         Column() {
-          Text('🎧')
-            .fontSize(26)
-            .opacity(0.45)
+          DSIcon({ icon: $r('app.media.ic_headphones'), iconSize: 28, tint: '#66FFFFFF' })
         }
         .width('100%')
         .height('100%')
         .justifyContent(FlexAlign.Center)
+        .alignItems(HorizontalAlign.Center)
         .backgroundColor('#1A1C24')
       }
 
@@ -37,23 +36,24 @@ export struct CoverView {
           .fontWeight(FontWeight.Bold)
           .fontColor('#FFFFFF')
           .padding({ left: 7, right: 7, top: 3, bottom: 3 })
-          .backgroundColor('#99000000')
+          .backgroundColor('#A6000000')
           .borderRadius(DSRadius.PILL)
           .margin({ left: 7, bottom: 7 })
       }
     }
-    .width(this.coverSize)
-    .height(Math.round(this.coverSize / this.aspect))
+    .width(this.coverSize > 0 ? this.coverSize : '100%')
+    .height(this.coverSize > 0 ? Math.round(this.coverSize / this.aspect) : undefined)
+    .aspectRatio(this.coverSize > 0 ? undefined : this.aspect)
     .clip(true)
     .borderRadius(this.corner)
-    .border({ width: 0.75, color: '#1AFFFFFF' })
+    .border({ width: 0.75, color: '#1EFFFFFF' })
   }
 }
 
 @Component
 export struct PlaylistCollageCover {
   @Prop urls: string[] = [];
-  @Prop coverSize: number = 156;
+  @Prop coverSize: number = 156; // <= 0 表示自适应父容器 100% 方形
   @Prop corner: number = DSRadius.COVER_MD;
 
   build() {
@@ -69,16 +69,18 @@ export struct PlaylistCollageCover {
           Image(this.urls[3]).layoutWeight(1).height('100%').objectFit(ImageFit.Cover)
         }.layoutWeight(1).width('100%')
       }
-      .width(this.coverSize)
-      .height(this.coverSize)
+      .width(this.coverSize > 0 ? this.coverSize : '100%')
+      .height(this.coverSize > 0 ? this.coverSize : undefined)
+      .aspectRatio(this.coverSize > 0 ? undefined : 1)
       .clip(true)
       .borderRadius(this.corner)
-      .border({ width: 0.75, color: '#1AFFFFFF' })
+      .border({ width: 0.75, color: '#1EFFFFFF' })
     } else {
       CoverView({
         url: this.urls.length > 0 ? this.urls[0] : '',
         coverSize: this.coverSize,
-        corner: this.corner
+        corner: this.corner,
+        aspect: 1
       })
     }
   }
@@ -158,28 +160,37 @@ export struct MiniPlayerBar {
           .layoutWeight(1)
 
           if (this.isBuffering) {
-            LoadingProgress().width(24).height(24).color(DSColor.ACCENT)
+            Row() {
+              LoadingProgress().width(22).height(22).color(DSColor.ACCENT)
+            }
+            .width(36)
+            .height(36)
+            .justifyContent(FlexAlign.Center)
           } else {
-            Text(this.isPlaying ? '⏸' : '▶')
-              .fontSize(20)
-              .fontColor(DSColor.ACCENT)
-              .width(36)
-              .height(36)
-              .textAlign(TextAlign.Center)
-              .onClick(() => {
-                PlayerManager.getInstance().togglePlay();
+            Row() {
+              DSIcon({
+                icon: this.isPlaying ? $r('app.media.ic_pause') : $r('app.media.ic_play'),
+                iconSize: 18,
+                tint: DSColor.ACCENT
               })
+            }
+            .width(36)
+            .height(36)
+            .justifyContent(FlexAlign.Center)
+            .onClick(() => {
+              PlayerManager.getInstance().togglePlay();
+            })
           }
 
-          Text('⏭')
-            .fontSize(18)
-            .fontColor(DSColor.TEXT_PRIMARY)
-            .width(32)
-            .height(36)
-            .textAlign(TextAlign.Center)
-            .onClick(() => {
-              PlayerManager.getInstance().next();
-            })
+          Row() {
+            DSIcon({ icon: $r('app.media.ic_next'), iconSize: 18, tint: DSColor.TEXT_PRIMARY })
+          }
+          .width(34)
+          .height(36)
+          .justifyContent(FlexAlign.Center)
+          .onClick(() => {
+            PlayerManager.getInstance().next();
+          })
         }
         .width('100%')
 
@@ -198,11 +209,12 @@ export struct MiniPlayerBar {
         .width('100%')
       }
       .width('100%')
-      .padding({ left: 10, right: 10, top: 8, bottom: 6 })
-      .backgroundColor('#E81D1C22')
+      .padding({ left: 10, right: 10, top: 8, bottom: 7 })
+      .backgroundColor('#CC1B1C22')
+      .backgroundBlurStyle(BlurStyle.COMPONENT_THICK)
       .borderRadius(DSRadius.FLOATING)
-      .border({ width: 0.75, color: '#1FFFFFFF' })
-      .shadow({ radius: 18, color: '#66000000', offsetY: 6 })
+      .border({ width: 0.75, color: '#24FFFFFF' })
+      .shadow({ radius: 22, color: '#80000000', offsetY: 8 })
       .onClick(() => {
         this.showFull = true;
       })

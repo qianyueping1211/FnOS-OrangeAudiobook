@@ -1,8 +1,10 @@
 import { http } from '@kit.NetworkKit';
 import { APIClient } from '../core/APIClient';
 import {
+  AmbientGlowBackdrop,
   DSChip,
   DSColor,
+  DSIcon,
   DSPrimaryButton,
   DSRadius,
   DSSecondaryButton,
@@ -74,6 +76,13 @@ export struct BookDetailView {
     this.loading = false;
   }
 
+  private bookCoverUrl(width: number): string {
+    if (!this.book) {
+      return '';
+    }
+    return APIClient.getInstance().coverURL(this.book.cover_url, this.book.library_id, this.book.id, width);
+  }
+
   private mainIndices(): number[] {
     const arr: number[] = [];
     for (let i = 0; i < this.chapters.length; i++) {
@@ -143,233 +152,325 @@ export struct BookDetailView {
     AppStorage.setOrCreate('pl_show_full', true);
   }
 
+  private playBookmark(bm: BookmarkItem): void {
+    const idx = this.chapters.findIndex((c: Chapter) => c.id === bm.chapter_id);
+    if (idx >= 0) {
+      this.playAt(idx, bm.position);
+    }
+  }
+
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
+      // 1:1 对齐 iOS AmbientGlowBackdrop 沉浸式封面模糊光晕
+      AmbientGlowBackdrop({ url: this.bookCoverUrl(400), glowHeight: 380 })
+
       Column() {
-      // 顶部导航栏
-      Row() {
-        Text('‹ 返回')
-          .fontSize(16)
-          .fontColor(DSColor.ACCENT)
-          .padding({ left: 12, right: 12, top: 8, bottom: 8 })
+        // 透明悬浮导航栏（左侧返回 + 右侧加入书单/收藏双矢量按钮）
+        Row() {
+          Row({ space: 4 }) {
+            DSIcon({ icon: $r('app.media.ic_chevron_left'), iconSize: 18, tint: DSColor.ACCENT })
+            Text('返回')
+              .fontSize(16)
+              .fontColor(DSColor.ACCENT)
+          }
+          .padding({ left: 8, right: 12, top: 8, bottom: 8 })
           .onClick(() => this.onBack())
-        Blank()
-        Text(this.isFav ? '♥' : '♡')
-          .fontSize(22)
-          .fontColor(this.isFav ? DSColor.ACCENT : DSColor.TEXT_PRIMARY)
-          .padding(10)
-          .onClick(() => this.toggleFavorite())
-      }
-      .width('100%')
-      .padding({ left: 6, right: 8, top: 4 })
 
-      if (this.loading) {
-        Column() {
-          LoadingProgress().width(32).height(32).color(DSColor.ACCENT)
-        }
-        .layoutWeight(1)
-        .justifyContent(FlexAlign.Center)
-      } else if (this.book) {
-        Scroll(this.scroller) {
-          Column({ space: 18 }) {
-            // 悬浮无框大封面头部
-            Column({ space: 12 }) {
-              CoverView({
-                url: APIClient.getInstance().coverURL(this.book.cover_url, this.book.library_id, this.book.id, 600),
-                corner: DSRadius.COVER_LG,
-                coverSize: 180
+          Blank()
+
+          Row({ space: 10 }) {
+            Row() {
+              DSIcon({ icon: $r('app.media.ic_plus'), iconSize: 18, tint: DSColor.TEXT_PRIMARY })
+            }
+            .width(36)
+            .height(36)
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor('#1EFFFFFF')
+            .borderRadius(18)
+            .onClick(() => { this.showAddPlaylist = true; })
+
+            Row() {
+              DSIcon({
+                icon: this.isFav ? $r('app.media.ic_heart_fill') : $r('app.media.ic_heart'),
+                iconSize: 18,
+                tint: this.isFav ? DSColor.ACCENT : DSColor.TEXT_PRIMARY
               })
-                .shadow({ radius: 24, color: '#88000000', offsetY: 12 })
-
-              Text(bookDisplayTitle(this.book))
-                .fontSize(22)
-                .fontWeight(FontWeight.Bold)
-                .fontColor(DSColor.TEXT_PRIMARY)
-                .textAlign(TextAlign.Center)
-
-              Text(`${creditDedup(this.book.author, this.book.narrator)} · ${this.chapters.length} 章`)
-                .fontSize(12)
-                .fontColor(DSColor.TEXT_SECONDARY)
-
-              // 标签
-              if (this.book.tags && this.book.tags.length > 0) {
-                Row({ space: 6 }) {
-                  ForEach(this.book.tags.split(/[,，]/).map((s: string) => s.trim()).filter((s: string) => s.length > 0).slice(0, 4), (t: string) => {
-                    DSTag({ title: t })
-                  }, (t: string) => t)
-                }
-              }
-
-              // 48vp 等高双操作栏
-              Row({ space: DSSpace.MD }) {
-                Column() {
-                  DSPrimaryButton({
-                    title: this.playingBookId === this.book.id && this.isPlaying ? '正在播放' : `继续播放 · 第 ${this.resumeIndex() + 1} 章`,
-                    isDisabled: this.chapters.length === 0,
-                    onTap: () => {
-                      const idx = this.resumeIndex();
-                      const pos = (this.progress?.chapter_id === this.chapters[idx]?.id) ? this.progress?.position : 0;
-                      this.playAt(idx, pos);
-                    }
-                  })
-                }.layoutWeight(1)
-
-                DSSecondaryButton({
-                  title: '＋ 书单',
-                  onTap: () => { this.showAddPlaylist = true; }
-                })
-              }
-              .width('100%')
-              .margin({ top: 4 })
             }
-            .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, top: 8 })
-            .width('100%')
+            .width(36)
+            .height(36)
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor('#1EFFFFFF')
+            .borderRadius(18)
+            .onClick(() => this.toggleFavorite())
+          }
+          .padding({ right: 8 })
+        }
+        .width('100%')
+        .padding({ left: 6, right: 8, top: DSSpace.STATUS_BAR })
 
-            // 简介卡
-            if (this.book.description && this.book.description.length > 0) {
-              Column({ space: 6 }) {
-                Text(this.book.description)
-                  .fontSize(14)
-                  .fontColor(DSColor.TEXT_SECONDARY)
-                  .maxLines(this.expanded ? 30 : 3)
-                  .textOverflow({ overflow: TextOverflow.Ellipsis })
-                Text(this.expanded ? '收起简介' : '展开全部 ›')
+        if (this.loading) {
+          Column() {
+            LoadingProgress().width(32).height(32).color(DSColor.ACCENT)
+          }
+          .layoutWeight(1)
+          .justifyContent(FlexAlign.Center)
+        } else if (this.book) {
+          Scroll(this.scroller) {
+            Column({ space: 18 }) {
+              // 悬浮无框大封面头部（184vp + 深邃阴影）
+              Column({ space: 12 }) {
+                CoverView({
+                  url: this.bookCoverUrl(600),
+                  corner: DSRadius.COVER_LG,
+                  coverSize: 184
+                })
+                  .shadow({ radius: 26, color: '#99000000', offsetY: 14 })
+
+                Text(bookDisplayTitle(this.book))
+                  .fontSize(22)
+                  .fontWeight(FontWeight.Bold)
+                  .fontColor(DSColor.TEXT_PRIMARY)
+                  .textAlign(TextAlign.Center)
+
+                Text(`${creditDedup(this.book.author, this.book.narrator)} · ${this.chapters.length} 章`)
                   .fontSize(12)
-                  .fontWeight(FontWeight.Medium)
-                  .fontColor(DSColor.ACCENT)
-                  .onClick(() => { this.expanded = !this.expanded; })
-              }
-              .alignItems(HorizontalAlign.Start)
-              .width('100%')
-              .padding(14)
-              .backgroundColor(DSColor.SURFACE)
-              .borderRadius(DSRadius.CARD)
-              .border({ width: 0.75, color: DSColor.STROKE })
-              .margin({ left: DSSpace.PAGE, right: DSSpace.PAGE })
-            }
+                  .fontColor(DSColor.TEXT_SECONDARY)
 
-            // 章节控制区（正文/番外 + 50 章分组 + 定位当前）
-            Column({ space: 12 }) {
-              Row({ space: 8 }) {
-                if (this.extraIndices().length > 0) {
-                  Column() {
-                    OrangeSegmentedControl({
-                      titles: [`正文 (${this.mainIndices().length})`, `番外 (${this.extraIndices().length})`],
-                      selection: $tab
-                    })
-                  }.width(190)
-                } else {
-                  Text(`章节列表（${this.chapters.length}）`)
-                    .fontSize(16)
-                    .fontWeight(FontWeight.Bold)
-                    .fontColor(DSColor.TEXT_PRIMARY)
-                }
-                Blank()
-                DSChip({
-                  title: '定位当前',
-                  active: false,
-                  onTap: () => {
-                    const target = this.resumeIndex();
-                    const grps = this.currentGroups();
-                    for (let gi = 0; gi < grps.length; gi++) {
-                      if (grps[gi].includes(target)) {
-                        this.group = gi;
-                        break;
-                      }
+                // 标签
+                if (this.book.tags && this.book.tags.length > 0) {
+                  Scroll() {
+                    Row({ space: 6 }) {
+                      ForEach(this.book.tags.split(/[,，]/).map((s: string) => s.trim()).filter((s: string) => s.length > 0).slice(0, 6), (t: string) => {
+                        DSTag({ title: t })
+                      }, (t: string) => t)
                     }
                   }
-                })
-                DSChip({
-                  title: this.ascending ? '正序 ↓' : '倒序 ↑',
-                  active: false,
-                  onTap: () => { this.ascending = !this.ascending; }
-                })
-              }
-              .width('100%')
-              .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE })
-
-              if (this.currentGroups().length > 1) {
-                Scroll() {
-                  Row({ space: DSSpace.SM }) {
-                    ForEach(this.currentGroups(), (grp: number[], gi: number) => {
-                      DSChip({
-                        title: `${gi * this.groupSize + 1}-${gi * this.groupSize + grp.length}`,
-                        active: this.group === gi,
-                        onTap: () => { this.group = gi; }
-                      })
-                    }, (_grp: number[], gi: number) => `grp_${gi}`)
-                  }
-                  .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE })
+                  .scrollable(ScrollDirection.Horizontal)
+                  .scrollBar(BarState.Off)
                 }
-                .scrollable(ScrollDirection.Horizontal)
-                .scrollBar(BarState.Off)
+
+                // 48vp 等高双操作栏（带矢量图标）
+                Row({ space: DSSpace.MD }) {
+                  Column() {
+                    DSPrimaryButton({
+                      title: this.playingBookId === this.book.id && this.isPlaying ? '正在播放' : `继续播放 · 第 ${this.resumeIndex() + 1} 章`,
+                      icon: this.playingBookId === this.book.id && this.isPlaying ? $r('app.media.ic_pause') : $r('app.media.ic_play'),
+                      isDisabled: this.chapters.length === 0,
+                      onTap: () => {
+                        const idx = this.resumeIndex();
+                        const pos = (this.progress?.chapter_id === this.chapters[idx]?.id) ? this.progress?.position : 0;
+                        this.playAt(idx, pos);
+                      }
+                    })
+                  }.layoutWeight(1)
+
+                  DSSecondaryButton({
+                    title: '书单',
+                    icon: $r('app.media.ic_plus'),
+                    onTap: () => { this.showAddPlaylist = true; }
+                  })
+                }
                 .width('100%')
+                .margin({ top: 4 })
+              }
+              .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, top: 8 })
+              .width('100%')
+
+              // 简介卡
+              if (this.book.description && this.book.description.length > 0) {
+                Column({ space: 6 }) {
+                  Text(this.book.description)
+                    .fontSize(14)
+                    .lineHeight(21)
+                    .fontColor(DSColor.TEXT_SECONDARY)
+                    .maxLines(this.expanded ? 30 : 3)
+                    .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  Text(this.expanded ? '收起简介' : '展开全部')
+                    .fontSize(12)
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(DSColor.ACCENT)
+                    .onClick(() => { this.expanded = !this.expanded; })
+                }
+                .alignItems(HorizontalAlign.Start)
+                .width('100%')
+                .padding(14)
+                .backgroundColor(DSColor.SURFACE)
+                .borderRadius(DSRadius.CARD)
+                .border({ width: 0.75, color: DSColor.STROKE })
+                .margin({ left: DSSpace.PAGE, right: DSSpace.PAGE })
               }
 
-              // 无框通透章节列表
-              Column() {
-                ForEach(this.visibleIndices(), (idx: number, pos: number) => {
+              // 本书书签卡（1:1 对齐 iOS bookmarksCard）
+              if (this.bookmarks.length > 0) {
+                Column({ space: 8 }) {
+                  Row({ space: 6 }) {
+                    DSIcon({ icon: $r('app.media.ic_bookmark_fill'), iconSize: 15, tint: DSColor.ACCENT })
+                    Text(`本书书签 (${this.bookmarks.length})`)
+                      .fontSize(15)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor(DSColor.TEXT_PRIMARY)
+                  }
+                  .width('100%')
+                  .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE })
+
                   Column() {
-                    Row({ space: 10 }) {
-                      Column({ space: 4 }) {
-                        Text(chapterDisplayTitle(this.chapters[idx], idx + 1))
-                          .fontSize(15)
-                          .fontWeight(this.playingBookId === this.bookId && this.playingIndex === idx ? FontWeight.Bold : FontWeight.Normal)
-                          .fontColor(this.playingBookId === this.bookId && this.playingIndex === idx ? DSColor.ACCENT : DSColor.TEXT_PRIMARY)
-                          .maxLines(2)
-                        Row({ space: 8 }) {
-                          if ((this.chapters[idx].duration ?? 0) > 0) {
-                            Text(formatTime(this.chapters[idx].duration ?? 0))
+                    ForEach(this.bookmarks.slice(0, 5), (bm: BookmarkItem, idx: number) => {
+                      Column() {
+                        Row({ space: 10 }) {
+                          Column({ space: 2 }) {
+                            Text(bm.chapter_title ?? '章节')
+                              .fontSize(14)
+                              .fontWeight(FontWeight.Medium)
+                              .fontColor(DSColor.TEXT_PRIMARY)
+                              .maxLines(1)
+                              .textOverflow({ overflow: TextOverflow.Ellipsis })
+                            Text(`${formatTime(bm.position)}${bm.note && bm.note.length > 0 ? ' · ' + bm.note : ''}`)
                               .fontSize(12)
-                              .fontColor(DSColor.TEXT_SECONDARY)
-                          }
-                          if ((this.chapters[idx].progress_position ?? 0) > 5 && (this.chapters[idx].duration ?? 0) > 0) {
-                            Text(`已听 ${Math.min(100, Math.floor(((this.chapters[idx].progress_position ?? 0) / (this.chapters[idx].duration ?? 1)) * 100))}%`)
-                              .fontSize(11)
                               .fontColor(DSColor.ACCENT)
+                              .maxLines(1)
+                          }
+                          .alignItems(HorizontalAlign.Start)
+                          .layoutWeight(1)
+
+                          DSIcon({ icon: $r('app.media.ic_play'), iconSize: 14, tint: DSColor.ACCENT })
+                        }
+                        .padding({ left: 14, right: 14, top: 11, bottom: 11 })
+                        .onClick(() => this.playBookmark(bm))
+
+                        if (idx < Math.min(5, this.bookmarks.length) - 1) {
+                          HairlineDivider({ leading: 14 })
+                        }
+                      }
+                    }, (bm: BookmarkItem) => bm.id)
+                  }
+                  .backgroundColor(DSColor.SURFACE)
+                  .borderRadius(DSRadius.CARD)
+                  .border({ width: 0.75, color: DSColor.STROKE })
+                  .margin({ left: DSSpace.PAGE, right: DSSpace.PAGE })
+                }
+              }
+
+              // 章节控制区（正文/番外 + 50 章分组 + 定位当前）
+              Column({ space: 12 }) {
+                Row({ space: 8 }) {
+                  if (this.extraIndices().length > 0) {
+                    Column() {
+                      OrangeSegmentedControl({
+                        titles: [`正文 (${this.mainIndices().length})`, `番外 (${this.extraIndices().length})`],
+                        selection: $tab
+                      })
+                    }.width(190)
+                  } else {
+                    Text(`章节 (${this.chapters.length})`)
+                      .fontSize(18)
+                      .fontWeight(FontWeight.Bold)
+                      .fontColor(DSColor.TEXT_PRIMARY)
+                  }
+                  Blank()
+                  if (this.chapters.length > 0) {
+                    DSChip({
+                      title: '定位当前',
+                      active: false,
+                      onTap: () => {
+                        const target = this.resumeIndex();
+                        const groups = this.currentGroups();
+                        for (let gi = 0; gi < groups.length; gi++) {
+                          if (groups[gi].indexOf(target) >= 0) {
+                            this.group = gi;
+                            break;
                           }
                         }
                       }
-                      .alignItems(HorizontalAlign.Start)
-                      .layoutWeight(1)
+                    })
+                  }
+                  DSChip({
+                    title: this.ascending ? '正序' : '倒序',
+                    active: false,
+                    onTap: () => { this.ascending = !this.ascending; }
+                  })
+                }
+                .width('100%')
+                .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE })
 
-                      if (this.playingBookId === this.bookId && this.playingIndex === idx) {
-                        Text('ılıl')
-                          .fontSize(13)
-                          .fontColor(DSColor.ACCENT)
+                if (this.currentGroups().length > 1) {
+                  Scroll() {
+                    Row({ space: 8 }) {
+                      ForEach(this.currentGroups(), (grp: number[], gIdx: number) => {
+                        DSChip({
+                          title: `${gIdx * this.groupSize + 1}-${gIdx * this.groupSize + grp.length}`,
+                          active: this.group === gIdx,
+                          onTap: () => { this.group = gIdx; }
+                        })
+                      }, (_grp: number[], gIdx: number) => `grp_${gIdx}`)
+                    }
+                    .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE })
+                  }
+                  .scrollable(ScrollDirection.Horizontal)
+                  .scrollBar(BarState.Off)
+                  .width('100%')
+                }
+
+                // 章节通透列表（无框 + 细腻左缩进分割线）
+                Column() {
+                  ForEach(this.visibleIndices(), (idx: number, pos: number) => {
+                    Column() {
+                      Row({ space: 10 }) {
+                        if (this.playingBookId === this.bookId && this.playingIndex === idx) {
+                          DSIcon({ icon: $r('app.media.ic_waveform'), iconSize: 14, tint: DSColor.ACCENT })
+                        } else {
+                          Text(`${idx + 1}`)
+                            .fontSize(12)
+                            .fontColor(DSColor.TEXT_SECONDARY)
+                            .width(26)
+                            .textAlign(TextAlign.Center)
+                        }
+
+                        Text(chapterDisplayTitle(this.chapters[idx], idx))
+                          .fontSize(15)
+                          .fontWeight(this.playingBookId === this.bookId && this.playingIndex === idx ? FontWeight.Bold : FontWeight.Normal)
+                          .fontColor(this.playingBookId === this.bookId && this.playingIndex === idx ? DSColor.ACCENT : DSColor.TEXT_PRIMARY)
+                          .maxLines(1)
+                          .textOverflow({ overflow: TextOverflow.Ellipsis })
+                          .layoutWeight(1)
+
+                        if ((this.chapters[idx].duration ?? 0) > 0) {
+                          Text(formatTime(this.chapters[idx].duration ?? 0))
+                            .fontSize(12)
+                            .fontColor(DSColor.TEXT_SECONDARY)
+                        }
+                      }
+                      .width('100%')
+                      .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, top: 13, bottom: 13 })
+                      .onClick(() => this.playAt(idx))
+
+                      if (pos < this.visibleIndices().length - 1) {
+                        HairlineDivider({ leading: 52 })
                       }
                     }
-                    .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, top: 12, bottom: 12 })
-                    .backgroundColor(this.playingBookId === this.bookId && this.playingIndex === idx ? DSColor.ACCENT_SOFT : Color.Transparent)
-                    .onClick(() => this.playAt(idx, 0))
-
-                    if (pos < this.visibleIndices().length - 1) {
-                      HairlineDivider({ leading: DSSpace.PAGE })
-                    }
-                  }
-                }, (idx: number) => `ch_${idx}`)
+                  }, (idx: number) => `ch_${idx}`)
+                }
+                .width('100%')
               }
-              .width('100%')
             }
+            .padding({ bottom: 120 })
+            .width('100%')
           }
-          .padding({ bottom: 110 })
+          .scrollBar(BarState.Off)
+          .layoutWeight(1)
         }
-        .layoutWeight(1)
-        .scrollBar(BarState.Off)
-      }
       }
       .width('100%')
       .height('100%')
-      .backgroundColor(DSColor.CANVAS)
 
-      if (this.showAddPlaylist) {
+      if (this.showAddPlaylist && this.book) {
         AddToPlaylistSheet({
-          bookId: this.bookId,
+          bookId: this.book.id,
           onClose: () => { this.showAddPlaylist = false; }
         })
       }
     }
     .width('100%')
     .height('100%')
+    .backgroundColor(DSColor.CANVAS)
   }
 }

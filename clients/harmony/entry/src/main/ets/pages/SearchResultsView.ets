@@ -204,7 +204,7 @@ export struct SearchResultsView {
           .padding({ left: 6, right: 4 })
           .onClick(() => this.onBack())
       }
-      .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, top: 8 })
+      .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, top: DSSpace.STATUS_BAR + 6 })
 
       if (this.onlineEnabled) {
         Column() {

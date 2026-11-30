@@ -1,5 +1,5 @@
 import { APIClient } from '../core/APIClient';
-import { DSChip, DSColor, DSRadius, DSSpace, DSSearchField, HairlineDivider } from '../core/DesignSystem';
+import { DSChip, DSColor, DSIcon, DSRadius, DSSpace, HairlineDivider } from '../core/DesignSystem';
 import { PlayerManager } from '../core/PlayerManager';
 import { SettingsStore } from '../core/SettingsStore';
 import { CoverView } from '../components/CommonViews';
@@ -19,6 +19,7 @@ import {
 export struct HomeView {
   onOpenBook: (bookId: string) => void = () => {};
   onOpenPlaylist: (playlistId: string) => void = () => {};
+  onOpenSeries: (seriesId: string) => void = () => {};
   onSwitchTab: (tabIndex: number) => void = () => {};
   onOpenSubPage: (page: string) => void = () => {};
 
@@ -26,7 +27,6 @@ export struct HomeView {
   @StorageLink('set_progress') showProgress: boolean = true;
   @StorageLink('set_cover_shape') coverShape: string = 'square';
 
-  @State private query: string = '';
   @State private latest: Book[] = [];
   @State private recent: RecentItem[] = [];
   @State private favorites: Book[] = [];
@@ -99,240 +99,322 @@ export struct HomeView {
   }
 
   build() {
-    Refresh({ refreshing: $$this.refreshing }) {
-      Scroll() {
-        Column({ space: 20 }) {
-          Text('现在收听')
-            .fontSize(28)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(DSColor.TEXT_PRIMARY)
-            .width('100%')
-            .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, top: 8 })
+    Stack({ alignContent: Alignment.TopStart }) {
+      // 方案 B 首页左上角橙色径向氛围光晕（穿透状态栏，1:1 对齐 iOS homeBackdrop）
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(DSColor.CANVAS)
+      Column()
+        .width('100%')
+        .height(380)
+        .radialGradient({
+          center: ['0%', '0%'],
+          radius: 340,
+          colors: [['#3DFF7A1A', 0.0], ['#000D0E12', 1.0]]
+        })
 
-          // 点击直达搜索页的伪搜索栏（避免在首页输入却不跳搜索的困惑）
-          Row({ space: 8 }) {
-            Text('🔍').fontSize(14).opacity(0.6)
-            Text('搜索书名、作者、演播者')
-              .fontSize(15)
-              .fontColor(DSColor.TEXT_SECONDARY)
-              .layoutWeight(1)
-          }
-          .height(40)
-          .padding({ left: 12, right: 12 })
-          .margin({ left: DSSpace.PAGE, right: DSSpace.PAGE })
-          .backgroundColor(DSColor.SURFACE)
-          .borderRadius(DSRadius.INPUT)
-          .border({ width: 0.75, color: DSColor.STROKE })
-          .onClick(() => {
-            this.onOpenSubPage('search');
-          })
+      Refresh({ refreshing: $$this.refreshing }) {
+        Scroll() {
+          Column({ space: 22 }) {
+            Text('现在收听')
+              .fontSize(30)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(DSColor.TEXT_PRIMARY)
+              .width('100%')
+              .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, top: DSSpace.STATUS_BAR + 6 })
 
-          // 横向媒体库速切胶囊
-          if (this.libs.length > 0) {
-            Scroll() {
-              Row({ space: DSSpace.SM }) {
-                DSChip({
-                  title: '全部书库',
-                  active: this.selectedLibId.length === 0,
-                  onTap: () => {
-                    SettingsStore.getInstance().setLibrary('');
-                    this.onSwitchTab(1);
-                  }
-                })
-                ForEach(this.libs, (lib: LibraryInfo) => {
+            // 点击直达搜索页的原生质感搜索栏
+            Row({ space: 8 }) {
+              DSIcon({ icon: $r('app.media.ic_search'), iconSize: 16, tint: DSColor.TEXT_SECONDARY })
+              Text('搜索书名、作者、演播者')
+                .fontSize(15)
+                .fontColor(DSColor.TEXT_SECONDARY)
+                .layoutWeight(1)
+            }
+            .height(40)
+            .padding({ left: 12, right: 12 })
+            .margin({ left: DSSpace.PAGE, right: DSSpace.PAGE })
+            .backgroundColor(DSColor.SURFACE)
+            .borderRadius(DSRadius.INPUT)
+            .border({ width: 0.75, color: DSColor.STROKE })
+            .onClick(() => {
+              this.onOpenSubPage('search');
+            })
+
+            // 横向媒体库速切胶囊
+            if (this.libs.length > 0) {
+              Scroll() {
+                Row({ space: DSSpace.SM }) {
                   DSChip({
-                    title: lib.name,
-                    active: this.selectedLibId === lib.id,
+                    title: '全部书库',
+                    active: this.selectedLibId.length === 0,
                     onTap: () => {
-                      SettingsStore.getInstance().setLibrary(lib.id);
+                      SettingsStore.getInstance().setLibrary('');
                       this.onSwitchTab(1);
                     }
                   })
-                }, (lib: LibraryInfo) => lib.id)
-              }
-              .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE })
-            }
-            .scrollable(ScrollDirection.Horizontal)
-            .scrollBar(BarState.Off)
-            .width('100%')
-          }
-
-          // Hero 继续收听卡片
-          if (this.recent.length > 0) {
-            this.heroCard(this.recent[0])
-          }
-
-          // 为你推荐
-          if (this.recommended().length > 0) {
-            this.bookSection('为你推荐', this.recommended(), () => this.onSwitchTab(1))
-          }
-
-          // 快捷入口（收藏 / 历史 / 书单）
-          Row({ space: 10 }) {
-            this.quickPill('♥', '收藏', `${this.favorites.length} 本`, () => this.onOpenSubPage('favorites'))
-            this.quickPill('🕒', '历史', `${this.recent.length} 项`, () => this.onOpenSubPage('history'))
-            this.quickPill('☰', '书单', `${this.playlists.length} 个`, () => this.onSwitchTab(2))
-          }
-          .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE })
-          .width('100%')
-
-          // 最近上新
-          if (this.latest.length > 0) {
-            this.bookSection('最近上新', this.latest, () => this.onSwitchTab(1))
-          }
-
-          // 书单与系列（单个 16vp 容器 + HairlineDivider）
-          if (this.playlists.length > 0) {
-            Column({ space: 10 }) {
-              Row() {
-                Text('书单与系列')
-                  .fontSize(20)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor(DSColor.TEXT_PRIMARY)
-                Blank()
-                Text('查看全部 ›')
-                  .fontSize(13)
-                  .fontColor(DSColor.ACCENT)
-                  .onClick(() => this.onSwitchTab(2))
-              }
-              .width('100%')
-              .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE })
-
-              Column() {
-                ForEach(this.playlists.slice(0, 4), (p: Playlist, idx: number) => {
-                  Column() {
-                    Row({ space: 12 }) {
-                      Text('☰')
-                        .fontSize(15)
-                        .fontColor(DSColor.ACCENT)
-                        .width(30)
-                        .height(30)
-                        .textAlign(TextAlign.Center)
-                        .backgroundColor(DSColor.ACCENT_SOFT)
-                        .borderRadius(8)
-                      Column({ space: 2 }) {
-                        Text(p.title)
-                          .fontSize(15)
-                          .fontWeight(FontWeight.Medium)
-                          .fontColor(DSColor.TEXT_PRIMARY)
-                          .maxLines(1)
-                        Text(`${playlistCount(p)} 本`)
-                          .fontSize(12)
-                          .fontColor(DSColor.TEXT_SECONDARY)
+                  ForEach(this.libs, (lib: LibraryInfo) => {
+                    DSChip({
+                      title: lib.name,
+                      active: this.selectedLibId === lib.id,
+                      onTap: () => {
+                        SettingsStore.getInstance().setLibrary(lib.id);
+                        this.onSwitchTab(1);
                       }
-                      .alignItems(HorizontalAlign.Start)
-                      .layoutWeight(1)
-                      Text('›')
-                        .fontSize(18)
-                        .fontColor(DSColor.TEXT_SECONDARY)
-                    }
-                    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
-                    .onClick(() => this.onOpenPlaylist(p.id))
-
-                    if (idx < Math.min(4, this.playlists.length) - 1) {
-                      HairlineDivider({ leading: 56 })
-                    }
-                  }
-                }, (p: Playlist) => p.id)
+                    })
+                  }, (lib: LibraryInfo) => lib.id)
+                }
+                .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE })
               }
-              .backgroundColor(DSColor.SURFACE)
-              .borderRadius(DSRadius.CARD)
-              .border({ width: 0.75, color: DSColor.STROKE })
-              .margin({ left: DSSpace.PAGE, right: DSSpace.PAGE })
+              .scrollable(ScrollDirection.Horizontal)
+              .scrollBar(BarState.Off)
+              .width('100%')
+            }
+
+            // Hero 继续收听卡片（模糊封面氛围底 + 声波图标 + 剩余分钟 + 橙色发光播放钮）
+            if (this.recent.length > 0) {
+              this.heroCard(this.recent[0])
+            }
+
+            // 为你推荐
+            if (this.recommended().length > 0) {
+              this.bookSection('为你推荐', this.recommended(), () => this.onSwitchTab(1))
+            }
+
+            // 快捷入口（收藏 / 历史 / 书单）
+            Row({ space: 10 }) {
+              this.quickPill($r('app.media.ic_heart_fill'), '收藏', `${this.favorites.length} 本`, () => this.onOpenSubPage('favorites'))
+              this.quickPill($r('app.media.ic_history'), '历史', `${this.recent.length} 项`, () => this.onOpenSubPage('history'))
+              this.quickPill($r('app.media.ic_playlist'), '书单', `${this.playlists.length} 个`, () => this.onSwitchTab(2))
+            }
+            .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE })
+            .width('100%')
+
+            // 最近上新
+            if (this.latest.length > 0) {
+              this.bookSection('最近上新', this.latest, () => this.onSwitchTab(1))
+            }
+
+            // 最近收听（1:1 对齐 iOS 首页最近收听横向卡片栏）
+            if (this.recent.length > 0) {
+              this.recentSection()
+            }
+
+            // 书单与系列（1:1 对齐 iOS：包含书单 + 系列）
+            if (this.playlists.length > 0 || this.series.length > 0) {
+              Column({ space: 10 }) {
+                Row() {
+                  Text('书单与系列')
+                    .fontSize(20)
+                    .fontWeight(FontWeight.Bold)
+                    .fontColor(DSColor.TEXT_PRIMARY)
+                  Blank()
+                  Row({ space: 2 }) {
+                    Text('查看全部')
+                      .fontSize(13)
+                      .fontColor(DSColor.ACCENT)
+                    DSIcon({ icon: $r('app.media.ic_chevron_right'), iconSize: 13, tint: DSColor.ACCENT })
+                  }
+                  .onClick(() => this.onSwitchTab(2))
+                }
+                .width('100%')
+                .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE })
+
+                Column() {
+                  ForEach(this.playlists.slice(0, 4), (p: Playlist, idx: number) => {
+                    Column() {
+                      this.collectionRow($r('app.media.ic_playlist'), p.title, `${playlistCount(p)} 本`, () => this.onOpenPlaylist(p.id))
+                      if (idx < Math.min(4, this.playlists.length) - 1 || this.series.length > 0) {
+                        HairlineDivider({ leading: 56 })
+                      }
+                    }
+                  }, (p: Playlist) => p.id)
+
+                  ForEach(this.series.slice(0, 2), (s: Series, idx: number) => {
+                    Column() {
+                      this.collectionRow($r('app.media.ic_library'), s.title ?? s.name ?? '未命名系列', s.author ?? '', () => this.onOpenSeries(s.id))
+                      if (idx < Math.min(2, this.series.length) - 1) {
+                        HairlineDivider({ leading: 56 })
+                      }
+                    }
+                  }, (s: Series) => s.id)
+                }
+                .backgroundColor(DSColor.SURFACE)
+                .borderRadius(DSRadius.CARD)
+                .border({ width: 0.75, color: DSColor.STROKE })
+                .margin({ left: DSSpace.PAGE, right: DSSpace.PAGE })
+              }
             }
           }
+          .padding({ bottom: 150 })
+          .width('100%')
         }
-        .padding({ bottom: 110 })
+        .scrollBar(BarState.Off)
         .width('100%')
+        .height('100%')
       }
-      .scrollBar(BarState.Off)
+      .onRefreshing(() => {
+        this.load();
+      })
       .width('100%')
       .height('100%')
     }
-    .onRefreshing(() => {
-      this.load();
-    })
     .width('100%')
     .height('100%')
     .backgroundColor(DSColor.CANVAS)
   }
 
   @Builder
-  heroCard(item: RecentItem) {
-    Row({ space: 14 }) {
-      CoverView({
-        url: APIClient.getInstance().coverURL(item.cover_url, item.library_id, item.book_id, 400),
-        corner: DSRadius.COVER_MD,
-        coverSize: 92
-      })
-        .onClick(() => this.onOpenBook(item.book_id))
+  collectionRow(icon: Resource, title: string, sub: string, action: () => void) {
+    Row({ space: 12 }) {
+      Row() {
+        DSIcon({ icon: icon, iconSize: 16, tint: DSColor.ACCENT })
+      }
+      .width(32)
+      .height(32)
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(DSColor.ACCENT_SOFT)
+      .borderRadius(9)
 
-      Column({ space: 6 }) {
-        Text('继续收听')
-          .fontSize(11)
-          .fontWeight(FontWeight.Bold)
-          .fontColor(DSColor.ACCENT)
-        Text(item.book_title ?? '未命名')
-          .fontSize(16)
-          .fontWeight(FontWeight.Bold)
+      Column({ space: 2 }) {
+        Text(title)
+          .fontSize(15)
+          .fontWeight(FontWeight.Medium)
           .fontColor(DSColor.TEXT_PRIMARY)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
-        if (item.chapter_title && item.chapter_title.length > 0) {
-          Text(item.chapter_title)
+        if (sub.length > 0) {
+          Text(sub)
             .fontSize(12)
             .fontColor(DSColor.TEXT_SECONDARY)
             .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
         }
-        Stack({ alignContent: Alignment.Start }) {
-          Row().width('100%').height(4).backgroundColor('#28FFFFFF').borderRadius(2)
-          Row()
-            .width(`${Math.round(Math.min(1, Math.max(0, (item.position ?? 0) / Math.max(item.duration ?? 1, 1))) * 100)}%`)
-            .height(4)
-            .backgroundColor(DSColor.ACCENT)
-            .borderRadius(2)
-        }
-        .width('100%')
-        .margin({ top: 2 })
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
 
-      Stack({ alignContent: Alignment.Center }) {
-        Circle().width(42).height(42).fill(DSColor.ACCENT)
-        if (this.starting) {
-          LoadingProgress().width(20).height(20).color('#FFFFFF')
-        } else {
-          Text('▶').fontSize(15).fontColor('#FFFFFF').margin({ left: 2 })
-        }
-      }
-      .onClick(() => {
-        if (this.starting) {
-          return;
-        }
-        this.starting = true;
-        PlayerManager.getInstance().playBook(item.book_id, item.chapter_id, item.position).then(() => {
-          this.starting = false;
-          AppStorage.setOrCreate('pl_show_full', true);
-        });
-      })
+      DSIcon({ icon: $r('app.media.ic_chevron_right'), iconSize: 14, tint: '#66FFFFFF' })
     }
-    .padding(14)
-    .margin({ left: DSSpace.PAGE, right: DSSpace.PAGE })
-    .linearGradient({
-      angle: 135,
-      colors: [['#D84A2112', 0.0], ['#E61D1924', 1.0]]
-    })
-    .borderRadius(DSRadius.CARD)
-    .border({ width: 0.75, color: DSColor.STROKE })
+    .padding({ left: 14, right: 14, top: 12, bottom: 12 })
+    .onClick(() => action())
   }
 
   @Builder
-  quickPill(icon: string, title: string, sub: string, action: () => void) {
+  heroCard(item: RecentItem) {
+    Stack() {
+      // 底层：当前书籍模糊封面氛围 + 暖暗渐变
+      if (APIClient.getInstance().coverURL(item.cover_url, item.library_id, item.book_id, 300).length > 0) {
+        Image(APIClient.getInstance().coverURL(item.cover_url, item.library_id, item.book_id, 300))
+          .width('100%')
+          .height('100%')
+          .objectFit(ImageFit.Cover)
+          .blur(40)
+          .opacity(0.35)
+      }
+      Column()
+        .width('100%')
+        .height('100%')
+        .linearGradient({
+          angle: 135,
+          colors: [['#D84D2414', 0.0], ['#EB1D1A24', 1.0]]
+        })
+
+      Row({ space: 14 }) {
+        CoverView({
+          url: APIClient.getInstance().coverURL(item.cover_url, item.library_id, item.book_id, 400),
+          corner: DSRadius.COVER_MD,
+          coverSize: 96
+        })
+          .shadow({ radius: 14, color: '#66000000', offsetY: 6 })
+          .onClick(() => this.onOpenBook(item.book_id))
+
+        Column({ space: 6 }) {
+          Row({ space: 5 }) {
+            DSIcon({ icon: $r('app.media.ic_waveform'), iconSize: 12, tint: DSColor.ACCENT })
+            Text(this.heroRemainText(item))
+              .fontSize(11)
+              .fontWeight(FontWeight.Bold)
+              .fontColor(DSColor.ACCENT)
+              .maxLines(1)
+          }
+
+          Text(item.book_title ?? '未命名')
+            .fontSize(16)
+            .fontWeight(FontWeight.Bold)
+            .fontColor(DSColor.TEXT_PRIMARY)
+            .maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+
+          if (item.chapter_title && item.chapter_title.length > 0) {
+            Text(item.chapter_title)
+              .fontSize(12)
+              .fontColor(DSColor.TEXT_SECONDARY)
+              .maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+
+          Stack({ alignContent: Alignment.Start }) {
+            Row().width('100%').height(4).backgroundColor('#28FFFFFF').borderRadius(2)
+            Row()
+              .width(`${Math.round(Math.min(1, Math.max(0, (item.position ?? 0) / Math.max(item.duration ?? 1, 1))) * 100)}%`)
+              .height(4)
+              .backgroundColor(DSColor.ACCENT)
+              .borderRadius(2)
+          }
+          .width('100%')
+          .margin({ top: 2 })
+        }
+        .alignItems(HorizontalAlign.Start)
+        .layoutWeight(1)
+
+        Stack({ alignContent: Alignment.Center }) {
+          Circle()
+            .width(42)
+            .height(42)
+            .fill(DSColor.ACCENT)
+            .shadow({ radius: 12, color: '#66FF7A1A', offsetY: 4 })
+          if (this.starting) {
+            LoadingProgress().width(20).height(20).color('#FFFFFF')
+          } else {
+            DSIcon({ icon: $r('app.media.ic_play'), iconSize: 16, tint: '#FFFFFF' })
+              .margin({ left: 2 })
+          }
+        }
+        .onClick(() => {
+          if (this.starting) {
+            return;
+          }
+          this.starting = true;
+          PlayerManager.getInstance().playBook(item.book_id, item.chapter_id, item.position).then(() => {
+            this.starting = false;
+            AppStorage.setOrCreate('pl_show_full', true);
+          });
+        })
+      }
+      .padding(14)
+      .width('100%')
+    }
+    .height(124)
+    .margin({ left: DSSpace.PAGE, right: DSSpace.PAGE })
+    .clip(true)
+    .borderRadius(22)
+    .border({ width: 1, color: '#24FFFFFF' })
+  }
+
+  private heroRemainText(item: RecentItem): string {
+    const remain = Math.max(0, (item.duration ?? 0) - (item.position ?? 0));
+    if (remain > 60) {
+      return `继续收听 · 剩 ${Math.floor(remain / 60)} 分钟`;
+    }
+    return '继续收听';
+  }
+
+  @Builder
+  quickPill(icon: Resource, title: string, sub: string, action: () => void) {
     Row({ space: 8 }) {
-      Text(icon).fontSize(16).fontColor(DSColor.ACCENT)
-      Column({ space: 2 }) {
+      DSIcon({ icon: icon, iconSize: 18, tint: DSColor.ACCENT })
+      Column({ space: 1 }) {
         Text(title).fontSize(13).fontWeight(FontWeight.Bold).fontColor(DSColor.TEXT_PRIMARY)
         Text(sub).fontSize(11).fontColor(DSColor.TEXT_SECONDARY)
       }
@@ -347,6 +429,66 @@ export struct HomeView {
   }
 
   @Builder
+  recentSection() {
+    Column({ space: 12 }) {
+      Row() {
+        Text('最近收听')
+          .fontSize(20)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(DSColor.TEXT_PRIMARY)
+        Blank()
+        Row({ space: 2 }) {
+          Text('查看全部')
+            .fontSize(13)
+            .fontColor(DSColor.ACCENT)
+          DSIcon({ icon: $r('app.media.ic_chevron_right'), iconSize: 13, tint: DSColor.ACCENT })
+        }
+        .onClick(() => this.onOpenSubPage('history'))
+      }
+      .width('100%')
+      .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE })
+
+      Scroll() {
+        Row({ space: DSSpace.GRID }) {
+          ForEach(this.recent.slice(0, 6), (item: RecentItem) => {
+            Column({ space: 6 }) {
+              CoverView({
+                url: APIClient.getInstance().coverURL(item.cover_url, item.library_id, item.book_id, 300),
+                corner: DSRadius.COVER_MD,
+                coverSize: 128,
+                aspect: this.aspect()
+              })
+                .shadow({ radius: 10, color: '#44000000', offsetY: 4 })
+              Text(item.book_title ?? '未命名')
+                .fontSize(14)
+                .fontWeight(FontWeight.Medium)
+                .fontColor(DSColor.TEXT_PRIMARY)
+                .maxLines(2)
+                .textOverflow({ overflow: TextOverflow.Ellipsis })
+                .width(128)
+              if (item.chapter_title && item.chapter_title.length > 0) {
+                Text(item.chapter_title)
+                  .fontSize(12)
+                  .fontColor(DSColor.TEXT_SECONDARY)
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .width(128)
+              }
+            }
+            .alignItems(HorizontalAlign.Start)
+            .onClick(() => this.onOpenBook(item.book_id))
+          }, (item: RecentItem) => item.book_id)
+        }
+        .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE })
+      }
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
+      .width('100%')
+    }
+    .width('100%')
+  }
+
+  @Builder
   bookSection(title: string, items: Book[], onMore: () => void) {
     Column({ space: 12 }) {
       Row() {
@@ -355,10 +497,13 @@ export struct HomeView {
           .fontWeight(FontWeight.Bold)
           .fontColor(DSColor.TEXT_PRIMARY)
         Blank()
-        Text('查看全部 ›')
-          .fontSize(13)
-          .fontColor(DSColor.ACCENT)
-          .onClick(() => onMore())
+        Row({ space: 2 }) {
+          Text('查看全部')
+            .fontSize(13)
+            .fontColor(DSColor.ACCENT)
+          DSIcon({ icon: $r('app.media.ic_chevron_right'), iconSize: 13, tint: DSColor.ACCENT })
+        }
+        .onClick(() => onMore())
       }
       .width('100%')
       .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE })
@@ -371,23 +516,24 @@ export struct HomeView {
                 url: APIClient.getInstance().coverURL(b.cover_url, b.library_id, b.id, 300),
                 corner: DSRadius.COVER_MD,
                 badge: this.showProgress ? bookProgressBadge(b) : '',
-                coverSize: 126,
+                coverSize: 128,
                 aspect: this.aspect()
               })
+                .shadow({ radius: 10, color: '#44000000', offsetY: 4 })
               Text(bookDisplayTitle(b))
                 .fontSize(14)
                 .fontWeight(FontWeight.Medium)
                 .fontColor(DSColor.TEXT_PRIMARY)
                 .maxLines(2)
                 .textOverflow({ overflow: TextOverflow.Ellipsis })
-                .width(126)
+                .width(128)
               if (b.author && b.author.length > 0) {
                 Text(b.author)
                   .fontSize(12)
                   .fontColor(DSColor.TEXT_SECONDARY)
                   .maxLines(1)
                   .textOverflow({ overflow: TextOverflow.Ellipsis })
-                  .width(126)
+                  .width(128)
               }
             }
             .alignItems(HorizontalAlign.Start)

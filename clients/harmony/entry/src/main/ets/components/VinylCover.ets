@@ -66,11 +66,22 @@ export struct VinylCover {
             .stroke('#CC000000')
             .strokeWidth(2)
 
-          // 同心音轨纹路
-          Circle().width(this.discSize - 14).height(this.discSize - 14).fill(Color.Transparent).stroke('#12FFFFFF').strokeWidth(0.8)
-          Circle().width(this.discSize - 28).height(this.discSize - 28).fill(Color.Transparent).stroke('#0CFFFFFF').strokeWidth(0.8)
-          Circle().width(this.discSize - 42).height(this.discSize - 42).fill(Color.Transparent).stroke('#12FFFFFF').strokeWidth(0.8)
-          Circle().width(this.discSize - 56).height(this.discSize - 56).fill(Color.Transparent).stroke('#0CFFFFFF').strokeWidth(0.8)
+          // 同心音轨纹路 + 黑胶哑光反光光泽
+          Circle()
+            .width(this.discSize)
+            .height(this.discSize)
+            .fill(Color.Transparent)
+            .sweepGradient({
+              center: [this.discSize / 2, this.discSize / 2],
+              start: 0,
+              end: 360,
+              colors: [['#00FFFFFF', 0.0], ['#1CFFFFFF', 0.12], ['#00FFFFFF', 0.25], ['#00FFFFFF', 0.5], ['#1CFFFFFF', 0.62], ['#00FFFFFF', 0.75], ['#00FFFFFF', 1.0]]
+            })
+            .borderRadius(999)
+          Circle().width(this.discSize - 14).height(this.discSize - 14).fill(Color.Transparent).stroke('#14FFFFFF').strokeWidth(0.8)
+          Circle().width(this.discSize - 28).height(this.discSize - 28).fill(Color.Transparent).stroke('#0EFFFFFF').strokeWidth(0.8)
+          Circle().width(this.discSize - 42).height(this.discSize - 42).fill(Color.Transparent).stroke('#14FFFFFF').strokeWidth(0.8)
+          Circle().width(this.discSize - 56).height(this.discSize - 56).fill(Color.Transparent).stroke('#0EFFFFFF').strokeWidth(0.8)
 
           // 居中 67% 圆形封面
           Image(this.url.length > 0 ? this.url : $r('app.media.icon'))

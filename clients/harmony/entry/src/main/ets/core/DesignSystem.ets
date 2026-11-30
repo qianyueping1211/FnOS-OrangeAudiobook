@@ -1,18 +1,24 @@
-// 橙子听书 · HarmonyOS 统一设计系统（严格对齐 docs/design-system.md）
+// 橙子听书 · HarmonyOS 统一设计系统（1:1 对齐 iOS 方案 B 沉浸流媒体风）
 
 export class DSColor {
   static readonly ACCENT: string = '#FF7A1A';
   static readonly ACCENT_SOFT: string = '#29FF7A1A';
   static readonly CANVAS: string = '#0D0E12';
-  static readonly SURFACE: string = '#0EFFFFFF';
-  static readonly SURFACE_ELEVATED: string = '#16FFFFFF';
-  static readonly STROKE: string = '#14FFFFFF';
-  static readonly DIVIDER: string = '#14FFFFFF';
+  static readonly SURFACE: string = '#12FFFFFF';
+  static readonly SURFACE_ELEVATED: string = '#1AFFFFFF';
+  static readonly STROKE: string = '#18FFFFFF';
+  static readonly DIVIDER: string = '#16FFFFFF';
   static readonly TEXT_PRIMARY: string = '#F7F8FA';
   static readonly TEXT_SECONDARY: string = '#9A9FA8';
   static readonly SUCCESS: string = '#34C759';
   static readonly SUCCESS_SOFT: string = '#2634C759';
   static readonly DANGER: string = '#FF453A';
+  static readonly PURPLE: string = '#AF52DE';
+  static readonly PURPLE_SOFT: string = '#29AF52DE';
+  static readonly RED: string = '#FF453A';
+  static readonly RED_SOFT: string = '#29FF453A';
+  static readonly BLUE: string = '#0A84FF';
+  static readonly BLUE_SOFT: string = '#290A84FF';
 }
 
 export class DSSpace {
@@ -22,7 +28,8 @@ export class DSSpace {
   static readonly PAGE: number = 16;
   static readonly PLAYER_PAGE: number = 24;
   static readonly GRID: number = 14;
-  static readonly SECTION: number = 24;
+  static readonly SECTION: number = 22;
+  static readonly STATUS_BAR: number = 42;
 }
 
 export class DSRadius {
@@ -46,6 +53,66 @@ export class DSHeight {
   static readonly CHIP: number = 32;
   static readonly TAG: number = 22;
   static readonly SEGMENTED: number = 34;
+}
+
+/// 统一矢量图标组件（SVG + fillColor 染色，彻底替代 Emoji/Unicode）
+@Component
+export struct DSIcon {
+  @Prop icon: Resource = $r('app.media.ic_home');
+  @Prop iconSize: number = 20;
+  @Prop tint: string = DSColor.TEXT_PRIMARY;
+
+  build() {
+    Image(this.icon)
+      .width(this.iconSize)
+      .height(this.iconSize)
+      .fillColor(this.tint)
+      .objectFit(ImageFit.Contain)
+  }
+}
+
+/// 沉浸式封面模糊光晕背景（1:1 对齐 iOS AmbientGlowBackdrop，用于详情页/书单页/系列页）
+@Component
+export struct AmbientGlowBackdrop {
+  @Prop url: string = '';
+  @Prop glowHeight: number = 360;
+
+  build() {
+    Stack({ alignContent: Alignment.Top }) {
+      Column()
+        .width('100%')
+        .height('100%')
+        .backgroundColor(DSColor.CANVAS)
+
+      if (this.url.length > 0) {
+        Image(this.url)
+          .width('100%')
+          .height(this.glowHeight)
+          .objectFit(ImageFit.Cover)
+          .blur(65)
+          .opacity(0.38)
+      } else {
+        Column()
+          .width('100%')
+          .height(this.glowHeight)
+          .radialGradient({
+            center: ['20%', '0%'],
+            radius: 320,
+            colors: [['#33FF7A1A', 0.0], ['#000D0E12', 1.0]]
+          })
+      }
+
+      Column()
+        .width('100%')
+        .height(this.glowHeight + 40)
+        .linearGradient({
+          angle: 180,
+          colors: [['#200D0E12', 0.0], ['#B80D0E12', 0.58], ['#FF0D0E12', 0.92]]
+        })
+    }
+    .width('100%')
+    .height('100%')
+  }
 }
 
 @Component
@@ -137,20 +204,23 @@ export struct OrangeSegmentedControl {
 @Component
 export struct DSPrimaryButton {
   @Prop title: string = '';
+  @Prop icon: Resource | null = null;
   @Prop loading: boolean = false;
   @Prop isDisabled: boolean = false;
   onTap: () => void = () => {};
 
   build() {
-    Row({ space: 8 }) {
+    Row({ space: 7 }) {
       if (this.loading) {
         LoadingProgress()
           .width(18)
           .height(18)
           .color('#FFFFFF')
+      } else if (this.icon !== null) {
+        DSIcon({ icon: this.icon, iconSize: 16, tint: '#FFFFFF' })
       }
       Text(this.title)
-        .fontSize(16)
+        .fontSize(15)
         .fontWeight(FontWeight.Bold)
         .fontColor('#FFFFFF')
         .maxLines(1)
@@ -162,6 +232,7 @@ export struct DSPrimaryButton {
     .backgroundColor(DSColor.ACCENT)
     .opacity(this.isDisabled || this.loading ? 0.45 : 1.0)
     .borderRadius(DSRadius.BUTTON)
+    .shadow({ radius: 14, color: '#4DFF7A1A', offsetY: 5 })
     .onClick(() => {
       if (!this.isDisabled && !this.loading) {
         this.onTap();
@@ -173,10 +244,14 @@ export struct DSPrimaryButton {
 @Component
 export struct DSSecondaryButton {
   @Prop title: string = '';
+  @Prop icon: Resource | null = null;
   onTap: () => void = () => {};
 
   build() {
-    Row() {
+    Row({ space: 6 }) {
+      if (this.icon !== null) {
+        DSIcon({ icon: this.icon, iconSize: 16, tint: DSColor.TEXT_PRIMARY })
+      }
       Text(this.title)
         .fontSize(15)
         .fontWeight(FontWeight.Medium)
@@ -202,10 +277,8 @@ export struct DSSearchField {
   onSubmit: () => void = () => {};
 
   build() {
-    Row({ space: 6 }) {
-      Text('🔍')
-        .fontSize(14)
-        .opacity(0.6)
+    Row({ space: 8 }) {
+      DSIcon({ icon: $r('app.media.ic_search'), iconSize: 16, tint: DSColor.TEXT_SECONDARY })
       TextInput({ text: this.text, placeholder: this.placeholder })
         .placeholderColor(DSColor.TEXT_SECONDARY)
         .fontColor(DSColor.TEXT_PRIMARY)
@@ -221,13 +294,13 @@ export struct DSSearchField {
           this.onSubmit();
         })
       if (this.text.length > 0) {
-        Text('✕')
-          .fontSize(14)
-          .fontColor(DSColor.TEXT_SECONDARY)
-          .padding(6)
-          .onClick(() => {
-            this.text = '';
-          })
+        Row() {
+          DSIcon({ icon: $r('app.media.ic_close'), iconSize: 14, tint: DSColor.TEXT_SECONDARY })
+        }
+        .padding(6)
+        .onClick(() => {
+          this.text = '';
+        })
       }
       if (this.showSearchButton) {
         Text('搜索')
@@ -262,10 +335,10 @@ export struct DSTextField {
 
   build() {
     TextInput({ text: this.text, placeholder: this.placeholder })
-      .type(this.isPassword ? InputType.Password : (this.isNumber ? InputType.Number : InputType.Normal))
       .placeholderColor(DSColor.TEXT_SECONDARY)
       .fontColor(DSColor.TEXT_PRIMARY)
-      .fontSize(16)
+      .fontSize(15)
+      .type(this.isPassword ? InputType.Password : (this.isNumber ? InputType.Number : InputType.Normal))
       .width('100%')
       .height(DSHeight.INPUT)
       .padding({ left: 14, right: 14 })

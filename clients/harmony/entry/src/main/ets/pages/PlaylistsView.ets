@@ -1,7 +1,9 @@
 import { http } from '@kit.NetworkKit';
 import { APIClient } from '../core/APIClient';
 import {
+  AmbientGlowBackdrop,
   DSColor,
+  DSIcon,
   DSPrimaryButton,
   DSRadius,
   DSSecondaryButton,
@@ -95,21 +97,23 @@ export struct PlaylistsView {
       Column() {
         Row() {
           Text('书单')
-            .fontSize(28)
+            .fontSize(30)
             .fontWeight(FontWeight.Bold)
             .fontColor(DSColor.TEXT_PRIMARY)
           Blank()
-          Text('＋')
-            .fontSize(22)
-            .fontWeight(FontWeight.Bold)
-            .fontColor(DSColor.ACCENT)
-            .width(40)
-            .height(40)
-            .textAlign(TextAlign.Center)
-            .onClick(() => { this.showCreate = true; })
+          Row() {
+            DSIcon({ icon: $r('app.media.ic_plus'), iconSize: 18, tint: '#FFFFFF' })
+          }
+          .width(34)
+          .height(34)
+          .justifyContent(FlexAlign.Center)
+          .backgroundColor(DSColor.ACCENT)
+          .borderRadius(17)
+          .shadow({ radius: 10, color: '#55FF7A1A', offsetY: 3 })
+          .onClick(() => { this.showCreate = true; })
         }
         .width('100%')
-        .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, top: 8, bottom: 8 })
+        .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, top: DSSpace.STATUS_BAR + 6, bottom: 10 })
 
         Refresh({ refreshing: $$this.refreshing }) {
           if (this.lists.length === 0) {
@@ -128,9 +132,10 @@ export struct PlaylistsView {
                   Column({ space: 8 }) {
                     PlaylistCollageCover({
                       urls: this.coverUrls(p),
-                      coverSize: 162,
+                      coverSize: 0,
                       corner: DSRadius.COVER_MD
                     })
+                      .shadow({ radius: 12, color: '#44000000', offsetY: 5 })
                     Column({ space: 2 }) {
                       Text(p.title)
                         .fontSize(15)
@@ -144,17 +149,18 @@ export struct PlaylistsView {
                         .maxLines(1)
                     }
                     .alignItems(HorizontalAlign.Start)
-                    .width(162)
+                    .width('100%')
                   }
+                  .width('100%')
                   .alignItems(HorizontalAlign.Start)
                   .onClick(() => this.onOpenPlaylist(p.id))
                 }
               }, (p: Playlist) => p.id)
             }
             .columnsTemplate('1fr 1fr')
-            .columnsGap(14)
+            .columnsGap(16)
             .rowsGap(22)
-            .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, top: 8, bottom: 110 })
+            .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, top: 8, bottom: 150 })
             .width('100%')
             .height('100%')
           }
@@ -196,6 +202,7 @@ export struct PlaylistDetailView {
   @Prop playlistId: string = '';
   onBack: () => void = () => {};
   onOpenBook: (bookId: string) => void = () => {};
+  onOpenSeries: (seriesId: string) => void = () => {};
 
   @State private playlist: Playlist | null = null;
   @State private entries: PlaylistItem[] = [];
@@ -343,13 +350,18 @@ export struct PlaylistDetailView {
 
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
+      AmbientGlowBackdrop({ url: this.collageUrls().length > 0 ? this.collageUrls()[0] : '', glowHeight: 360 })
+
       Column() {
         Row() {
-          Text('‹ 书单')
-            .fontSize(16)
-            .fontColor(DSColor.ACCENT)
-            .padding({ left: 12, right: 12, top: 8, bottom: 8 })
-            .onClick(() => this.onBack())
+          Row({ space: 4 }) {
+            DSIcon({ icon: $r('app.media.ic_chevron_left'), iconSize: 18, tint: DSColor.ACCENT })
+            Text('书单')
+              .fontSize(16)
+              .fontColor(DSColor.ACCENT)
+          }
+          .padding({ left: 8, right: 12, top: 8, bottom: 8 })
+          .onClick(() => this.onBack())
           Blank()
           Text('删除')
             .fontSize(14)
@@ -358,6 +370,7 @@ export struct PlaylistDetailView {
             .onClick(() => this.deletePlaylist())
         }
         .width('100%')
+        .padding({ top: DSSpace.STATUS_BAR })
         .padding({ top: 4 })
 
         if (this.playlist) {

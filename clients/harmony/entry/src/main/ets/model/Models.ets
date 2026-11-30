@@ -90,6 +90,7 @@ export interface Series {
   id: string;
   library_id?: string;
   title?: string;
+  name?: string;
   author?: string;
   narrator?: string;
   description?: string;

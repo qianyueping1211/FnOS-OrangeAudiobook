@@ -1,7 +1,7 @@
 import { http } from '@kit.NetworkKit';
 import { APIClient } from '../core/APIClient';
 import { AuthStore } from '../core/AuthStore';
-import { DSChip, DSColor, DSRadius, DSSpace, HairlineDivider } from '../core/DesignSystem';
+import { DSChip, DSColor, DSIcon, DSRadius, DSSpace, HairlineDivider } from '../core/DesignSystem';
 import { PlayerManager } from '../core/PlayerManager';
 import { SettingsStore } from '../core/SettingsStore';
 import { BookRow, CoverView } from '../components/CommonViews';
@@ -54,16 +54,16 @@ export struct MineView {
     Scroll() {
       Column({ space: 18 }) {
         Text('设置')
-          .fontSize(28)
+          .fontSize(30)
           .fontWeight(FontWeight.Bold)
           .fontColor(DSColor.TEXT_PRIMARY)
           .width('100%')
-          .padding({ top: 8 })
+          .padding({ top: DSSpace.STATUS_BAR + 6 })
 
         // 账号卡片
         Row({ space: 14 }) {
           Stack({ alignContent: Alignment.Center }) {
-            Circle().width(56).height(56).fill(DSColor.ACCENT_SOFT).stroke(DSColor.ACCENT).strokeWidth(1)
+            Circle().width(58).height(58).fill(DSColor.ACCENT_SOFT).stroke('#73FF7A1A').strokeWidth(1)
             Text(this.username.length > 0 ? this.username.substring(0, 1).toUpperCase() : '橙')
               .fontSize(22)
               .fontWeight(FontWeight.Bold)
@@ -71,7 +71,7 @@ export struct MineView {
           }
           Column({ space: 4 }) {
             Text(this.username.length > 0 ? this.username : '听书用户')
-              .fontSize(18)
+              .fontSize(19)
               .fontWeight(FontWeight.Bold)
               .fontColor(DSColor.TEXT_PRIMARY)
             Text(this.server)
@@ -88,7 +88,7 @@ export struct MineView {
         .borderRadius(DSRadius.CARD)
         .border({ width: 0.75, color: DSColor.STROKE })
 
-        // 我的内容（与 iOS 完全一致：历史 / 书签 / 收藏）
+        // 我的内容（1:1 对齐 iOS 紫/橙/红三色矢量图标底块）
         Column({ space: 8 }) {
           Text('我的内容')
             .fontSize(12)
@@ -97,18 +97,18 @@ export struct MineView {
             .width('100%')
             .padding({ left: 6 })
           Column() {
-            this.menuRow('🕒', '我的历史', historySummaryText(this.summary), () => this.onOpenSubPage('history'))
-            HairlineDivider({ leading: 56 })
-            this.menuRow('🔖', '我的书签', '按书籍查看保存的位置和备注', () => this.onOpenSubPage('bookmarks'))
-            HairlineDivider({ leading: 56 })
-            this.menuRow('♥', '我的收藏', `收藏夹里有 ${this.favCount} 部作品`, () => this.onOpenSubPage('favorites'))
+            this.menuRow($r('app.media.ic_history'), DSColor.PURPLE, DSColor.PURPLE_SOFT, '我的历史', historySummaryText(this.summary), () => this.onOpenSubPage('history'))
+            HairlineDivider({ leading: 60 })
+            this.menuRow($r('app.media.ic_bookmark_fill'), DSColor.ACCENT, DSColor.ACCENT_SOFT, '我的书签', '按书籍查看保存的位置和备注', () => this.onOpenSubPage('bookmarks'))
+            HairlineDivider({ leading: 60 })
+            this.menuRow($r('app.media.ic_heart_fill'), DSColor.RED, DSColor.RED_SOFT, '我的收藏', `收藏夹里有 ${this.favCount} 部作品`, () => this.onOpenSubPage('favorites'))
           }
           .backgroundColor(DSColor.SURFACE)
           .borderRadius(DSRadius.CARD)
           .border({ width: 0.75, color: DSColor.STROKE })
         }
 
-        // 偏好设置（独立页面，与 iOS 个性化设置完全一致）
+        // 偏好设置（1:1 对齐 iOS 蓝色矢量图标底块）
         Column({ space: 8 }) {
           Text('偏好设置')
             .fontSize(12)
@@ -117,7 +117,7 @@ export struct MineView {
             .width('100%')
             .padding({ left: 6 })
           Column() {
-            this.menuRow('⚙', '个性化设置', '书架视图、默认倍速、快进快退、黑胶样式', () => this.onOpenSubPage('personalization'))
+            this.menuRow($r('app.media.ic_sliders'), DSColor.BLUE, DSColor.BLUE_SOFT, '个性化设置', '书架视图、默认倍速、快进快退、黑胶样式', () => this.onOpenSubPage('personalization'))
           }
           .backgroundColor(DSColor.SURFACE)
           .borderRadius(DSRadius.CARD)
@@ -143,7 +143,7 @@ export struct MineView {
             Row() {
               Text('App 版本').fontSize(15).fontColor(DSColor.TEXT_PRIMARY)
               Blank()
-              Text('1.1.0 (HarmonyOS 5.0+)').fontSize(13).fontColor(DSColor.TEXT_SECONDARY)
+              Text('1.2.0 (HarmonyOS 5.0+)').fontSize(13).fontColor(DSColor.TEXT_SECONDARY)
             }
             .padding({ left: 16, right: 16, top: 13, bottom: 13 })
           }
@@ -167,7 +167,7 @@ export struct MineView {
             AuthStore.getInstance().logout();
           })
       }
-      .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, bottom: 110 })
+      .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, bottom: 150 })
     }
     .width('100%')
     .height('100%')
@@ -176,23 +176,23 @@ export struct MineView {
   }
 
   @Builder
-  menuRow(icon: string, title: string, sub: string, action: () => void) {
+  menuRow(icon: Resource, tint: string, bg: string, title: string, sub: string, action: () => void) {
     Row({ space: 12 }) {
-      Text(icon)
-        .fontSize(16)
-        .fontColor(DSColor.ACCENT)
-        .width(32)
-        .height(32)
-        .textAlign(TextAlign.Center)
-        .backgroundColor(DSColor.ACCENT_SOFT)
-        .borderRadius(DSRadius.COVER_SM)
+      Row() {
+        DSIcon({ icon: icon, iconSize: 17, tint: tint })
+      }
+      .width(34)
+      .height(34)
+      .justifyContent(FlexAlign.Center)
+      .backgroundColor(bg)
+      .borderRadius(10)
       Column({ space: 2 }) {
         Text(title).fontSize(15).fontWeight(FontWeight.Medium).fontColor(DSColor.TEXT_PRIMARY)
-        Text(sub).fontSize(12).fontColor(DSColor.TEXT_SECONDARY).maxLines(1)
+        Text(sub).fontSize(12).fontColor(DSColor.TEXT_SECONDARY).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       }
       .alignItems(HorizontalAlign.Start)
       .layoutWeight(1)
-      Text('›').fontSize(18).fontColor(DSColor.TEXT_SECONDARY)
+      DSIcon({ icon: $r('app.media.ic_chevron_right'), iconSize: 14, tint: '#66FFFFFF' })
     }
     .padding({ left: 14, right: 14, top: 12, bottom: 12 })
     .onClick(() => action())
@@ -221,10 +221,13 @@ export struct PersonalizationPage {
   build() {
     Column() {
       Row() {
-        Text('‹ 设置').fontSize(16).fontColor(DSColor.ACCENT).padding(12).onClick(() => this.onBack())
+        Row({ space: 4 }) {
+          DSIcon({ icon: $r('app.media.ic_chevron_left'), iconSize: 18, tint: DSColor.ACCENT })
+          Text('设置').fontSize(16).fontColor(DSColor.ACCENT)
+        }.padding({ left: 8, right: 12, top: 8, bottom: 8 }).onClick(() => this.onBack())
         Text('个性化设置').fontSize(17).fontWeight(FontWeight.Bold).fontColor(DSColor.TEXT_PRIMARY).layoutWeight(1).textAlign(TextAlign.Center)
         Text('   ').width(56)
-      }.width('100%')
+      }.width('100%').padding({ top: DSSpace.STATUS_BAR })
 
       Scroll() {
         Column({ space: 18 }) {
@@ -384,17 +387,20 @@ export struct BookmarkBooksPage {
   build() {
     Column() {
       Row() {
-        Text(this.selectedBookId.length > 0 ? '‹ 书签' : '‹ 返回')
-          .fontSize(16)
-          .fontColor(DSColor.ACCENT)
-          .padding(12)
-          .onClick(() => {
-            if (this.selectedBookId.length > 0) {
-              this.selectedBookId = '';
-            } else {
-              this.onBack();
-            }
-          })
+        Row({ space: 4 }) {
+          DSIcon({ icon: $r('app.media.ic_chevron_left'), iconSize: 18, tint: DSColor.ACCENT })
+          Text(this.selectedBookId.length > 0 ? '书签' : '返回')
+            .fontSize(16)
+            .fontColor(DSColor.ACCENT)
+        }
+        .padding({ left: 8, right: 12, top: 8, bottom: 8 })
+        .onClick(() => {
+          if (this.selectedBookId.length > 0) {
+            this.selectedBookId = '';
+          } else {
+            this.onBack();
+          }
+        })
         Text(this.selectedBookId.length > 0 ? this.selectedTitle : '我的书签')
           .fontSize(17)
           .fontWeight(FontWeight.Bold)
@@ -403,7 +409,7 @@ export struct BookmarkBooksPage {
           .layoutWeight(1)
           .textAlign(TextAlign.Center)
         Text('   ').width(56)
-      }.width('100%')
+      }.width('100%').padding({ top: DSSpace.STATUS_BAR })
 
       if (this.selectedBookId.length === 0) {
         if (this.books.length === 0) {
@@ -448,7 +454,9 @@ export struct BookmarkBooksPage {
             ListItem() {
               Column() {
                 Row({ space: 12 }) {
-                  Text('🔖').fontSize(16).width(32).height(32).textAlign(TextAlign.Center).backgroundColor(DSColor.ACCENT_SOFT).borderRadius(DSRadius.COVER_SM)
+                  Row() {
+                    DSIcon({ icon: $r('app.media.ic_bookmark_fill'), iconSize: 16, tint: DSColor.ACCENT })
+                  }.width(34).height(34).justifyContent(FlexAlign.Center).backgroundColor(DSColor.ACCENT_SOFT).borderRadius(9)
                   Column({ space: 3 }) {
                     Text(b.chapter_title ?? '章节').fontSize(15).fontWeight(FontWeight.Medium).fontColor(DSColor.TEXT_PRIMARY).maxLines(1)
                     Text(`${formatTime(b.position)}${b.note ? ' · ' + b.note : ''}`).fontSize(12).fontColor(DSColor.ACCENT).maxLines(2)
@@ -498,10 +506,13 @@ export struct FavoritesListView {
   build() {
     Column() {
       Row() {
-        Text('‹ 返回').fontSize(16).fontColor(DSColor.ACCENT).padding(12).onClick(() => this.onBack())
+        Row({ space: 4 }) {
+          DSIcon({ icon: $r('app.media.ic_chevron_left'), iconSize: 18, tint: DSColor.ACCENT })
+          Text('返回').fontSize(16).fontColor(DSColor.ACCENT)
+        }.padding({ left: 8, right: 12, top: 8, bottom: 8 }).onClick(() => this.onBack())
         Text('我的收藏').fontSize(17).fontWeight(FontWeight.Bold).fontColor(DSColor.TEXT_PRIMARY).layoutWeight(1).textAlign(TextAlign.Center)
         Text('   ').width(56)
-      }.width('100%')
+      }.width('100%').padding({ top: DSSpace.STATUS_BAR })
 
       List() {
         ForEach(this.books, (b: Book, idx: number) => {
@@ -571,7 +582,10 @@ export struct HistoryListView {
   build() {
     Column() {
       Row() {
-        Text('‹ 返回').fontSize(16).fontColor(DSColor.ACCENT).padding(12).onClick(() => this.onBack())
+        Row({ space: 4 }) {
+          DSIcon({ icon: $r('app.media.ic_chevron_left'), iconSize: 18, tint: DSColor.ACCENT })
+          Text('返回').fontSize(16).fontColor(DSColor.ACCENT)
+        }.padding({ left: 8, right: 12, top: 8, bottom: 8 }).onClick(() => this.onBack())
         Text('收听历史').fontSize(17).fontWeight(FontWeight.Bold).fontColor(DSColor.TEXT_PRIMARY).layoutWeight(1).textAlign(TextAlign.Center)
         Text(this.items.length > 0 ? '清空' : '   ')
           .fontSize(14)
@@ -582,7 +596,7 @@ export struct HistoryListView {
               this.clearAll();
             }
           })
-      }.width('100%')
+      }.width('100%').padding({ top: DSSpace.STATUS_BAR })
 
       List() {
         ForEach(this.items, (it: RecentItem, idx: number) => {
