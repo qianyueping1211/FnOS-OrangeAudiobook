@@ -2,6 +2,33 @@ import SwiftUI
 
 /// 账号里的个性化设置，和网页端共用同一份（/api/settings）：
 /// 在网页或 iOS 任意一边修改，另一边下次打开就会跟着变。
+struct HomeLayout: Codable, Equatable {
+    var showHero = true
+    var showStats = true
+    var showRecommended = true
+    var showRecent = true
+    var showRecentlyAdded = true
+    var showCollections = true
+
+    init() {}
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: Keys.self)
+        showHero = (try? c.decode(Bool.self, forKey: .showHero)) ?? true
+        showStats = (try? c.decode(Bool.self, forKey: .showStats)) ?? true
+        showRecommended = (try? c.decode(Bool.self, forKey: .showRecommended)) ?? true
+        showRecent = (try? c.decode(Bool.self, forKey: .showRecent)) ?? true
+        showRecentlyAdded = (try? c.decode(Bool.self, forKey: .showRecentlyAdded)) ?? true
+        showCollections = (try? c.decode(Bool.self, forKey: .showCollections)) ?? true
+    }
+    enum Keys: String, CodingKey { case showHero, showStats, showRecommended, showRecent, showRecentlyAdded, showCollections }
+
+    /// 网页端保存的是 snake_case 键
+    var payload: [String: Any] {
+        ["show_hero": showHero, "show_stats": showStats, "show_recommended": showRecommended,
+         "show_recent": showRecent, "show_recently_added": showRecentlyAdded, "show_collections": showCollections]
+    }
+}
+
 struct ServerSettings: Decodable {
     struct Extra: Decodable {
         var bookshelfLibraryId: String?
@@ -11,6 +38,7 @@ struct ServerSettings: Decodable {
         var bookshelfViewMode: String?
         var bookshelfProgressEnabled: Bool?
         var onlineBooksEnabled: Bool?
+        var homeLayout: HomeLayout?
     }
 
     var playbackSpeed: Double?
@@ -18,6 +46,7 @@ struct ServerSettings: Decodable {
     var autoPreload: Bool?
     var bookshelfProgressEnabled: Bool?
     var onlineBooksEnabled: Bool?
+    var homeLayout: HomeLayout?
     var settingsJson: Extra?
 }
 
@@ -35,6 +64,7 @@ final class SettingsStore: ObservableObject {
     @Published var iconSize = "medium"
     @Published var coverShape = "square"
     @Published var viewMode = "grid"
+    @Published var homeLayout = HomeLayout()
     @Published var saveError: String?
 
     var colorScheme: ColorScheme? {
@@ -73,6 +103,7 @@ final class SettingsStore: ObservableObject {
         if let v = e?.bookshelfSortBy, ["createdAt", "title", "author", "year"].contains(v) { sortBy = v }
         if let v = e?.bookshelfIconSize, ["small", "medium", "large"].contains(v) { iconSize = v }
         if let v = e?.bookshelfCoverShape, ["square", "rect"].contains(v) { coverShape = v }
+        if let h = e?.homeLayout ?? s.homeLayout { homeLayout = h }
         if let v = e?.bookshelfViewMode { viewMode = v == "list" ? "list" : "grid" }
     }
 
@@ -99,5 +130,6 @@ final class SettingsStore: ObservableObject {
     func setSort(_ v: String) { sortBy = v; save(["bookshelf_sort_by": v]) }
     func setIconSize(_ v: String) { iconSize = v; save(["bookshelf_icon_size": v]) }
     func setCoverShape(_ v: String) { coverShape = v; save(["bookshelf_cover_shape": v]) }
+    func setHomeLayout(_ v: HomeLayout) { homeLayout = v; save(["home_layout": v.payload]) }
     func setViewMode(_ v: String) { viewMode = v; save(["bookshelf_view_mode": v]) }
 }

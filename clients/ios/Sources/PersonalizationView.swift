@@ -8,6 +8,17 @@ struct PersonalizationView: View {
     @State private var forward = Prefs.skipForward
     @State private var visual = Prefs.playerVisual
 
+    private func layoutBinding(_ kp: WritableKeyPath<HomeLayout, Bool>) -> Binding<Bool> {
+        Binding(
+            get: { settings.homeLayout[keyPath: kp] },
+            set: { v in
+                var h = settings.homeLayout
+                h[keyPath: kp] = v
+                settings.setHomeLayout(h)
+            }
+        )
+    }
+
     var body: some View {
         Form {
             Section(header: Text("外观")) {
@@ -33,6 +44,15 @@ struct PersonalizationView: View {
                     Text("网格").tag("grid")
                     Text("列表").tag("list")
                 }
+            }
+
+            Section(header: Text("首页")) {
+                Toggle("继续收听大卡片", isOn: layoutBinding(\.showHero))
+                Toggle("快捷入口统计", isOn: layoutBinding(\.showStats))
+                Toggle("为你推荐", isOn: layoutBinding(\.showRecommended))
+                Toggle("最近上新", isOn: layoutBinding(\.showRecentlyAdded))
+                Toggle("最近收听", isOn: layoutBinding(\.showRecent))
+                Toggle("书单与系列", isOn: layoutBinding(\.showCollections))
             }
 
             Section(header: Text("播放"), footer: Text("默认倍速和预加载同步到账号；播放页样式、快退快进秒数只保存在这台设备上。")) {

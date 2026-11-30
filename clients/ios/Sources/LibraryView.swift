@@ -74,6 +74,7 @@ struct LibraryView: View {
     @StateObject private var model = LibraryModel()
     @EnvironmentObject private var settings: SettingsStore
     @State private var libs: [LibraryInfo] = []
+    @State private var series: [Series] = []
     @State private var query = ""
 
     private var grid: Bool { settings.viewMode != "list" }
@@ -88,6 +89,7 @@ struct LibraryView: View {
         }
         .navigationTitle("书架")
         .navigationDestination(for: BookRoute.self) { BookDetailView(bookId: $0.id) }
+        .navigationDestination(for: SeriesRoute.self) { SeriesDetailView(seriesId: $0.id) }
         .searchable(text: $query, prompt: "搜索书名、作者、演播者")
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
@@ -122,6 +124,10 @@ struct LibraryView: View {
         .task {
             await APIClient.shared.loadCached([LibraryInfo].self, "/api/libraries") { libs = $0 }
         }
+        .task(id: settings.libraryId) {
+            let q: [String: String] = settings.libraryId.map { ["library_id": $0] } ?? [:]
+            await APIClient.shared.loadCached([Series].self, "/api/v1/series", query: q) { series = $0 }
+        }
     }
 
     @ViewBuilder
@@ -135,6 +141,32 @@ struct LibraryView: View {
         }
     }
 
+    @ViewBuilder
+    private var seriesRow: some View {
+        if !series.isEmpty && query.trimmingCharacters(in: .whitespaces).isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("系列").font(.headline).padding(.horizontal, 16)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 14) {
+                        ForEach(series) { s in
+                            NavigationLink(value: SeriesRoute(id: s.id)) {
+                                BookCard(title: s.displayTitle,
+                                         subtitle: s.author,
+                                         cover: s.cover,
+                                         size: 120,
+                                         badge: "\(s.books?.count ?? 0) 本",
+                                         ratio: settings.coverRatio)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 16)
+                }
+            }
+            .padding(.top, 8)
+        }
+    }
+
     private var footer: some View {
         Group {
             if model.loadingMore {
@@ -145,6 +177,7 @@ struct LibraryView: View {
 
     private var gridBody: some View {
         ScrollView {
+            seriesRow
             banner
             LazyVGrid(columns: [GridItem(.adaptive(minimum: settings.gridMinWidth), spacing: 14, alignment: .top)], spacing: 18) {
                 ForEach(model.items) { b in
@@ -172,6 +205,7 @@ struct LibraryView: View {
 
     private var listBody: some View {
         List {
+            seriesRow.listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             banner.listRowBackground(Color.clear)
             ForEach(model.items) { b in
                 NavigationLink(value: BookRoute(id: b.id)) { BookRow(book: b) }

@@ -16,6 +16,8 @@ struct HomeView: View {
     @State private var favorites: [Book] = []
     @State private var favCount: Int?
     @State private var playlistCount: Int?
+    @State private var playlists: [Playlist] = []
+    @State private var series: [Series] = []
     @State private var failed = false
     @State private var query = ""
     @State private var starting = false
@@ -33,13 +35,27 @@ struct HomeView: View {
                     if failed && latest.isEmpty && shelfCount == nil {
                         ErrorBanner(text: "无法加载内容，请检查网络后下拉刷新")
                     }
-                    if let first = recent.first {
+                    if settings.homeLayout.showHero, let first = recent.first {
                         hero(first)
                     }
-                    tiles
-                    if recent.count > 1 {
-                        section("继续收听") {
-                            ForEach(recent.dropFirst().map { $0 }) { item in
+                    if settings.homeLayout.showStats { tiles }
+                    if settings.homeLayout.showRecommended, !recommended.isEmpty {
+                        section("为你推荐") {
+                            ForEach(recommended) { b in bookLink(b) }
+                        }
+                    }
+                    if settings.homeLayout.showRecentlyAdded {
+                        if !latest.isEmpty {
+                            section("最近上新") {
+                                ForEach(latest) { b in bookLink(b) }
+                            }
+                        } else if shelfCount == nil && !failed {
+                            HStack { Spacer(); ProgressView(); Spacer() }
+                        }
+                    }
+                    if settings.homeLayout.showRecent, !recent.isEmpty {
+                        section("最近收听") {
+                            ForEach(recent.prefix(4).map { $0 }) { item in
                                 NavigationLink(value: BookRoute(id: item.bookId)) {
                                     BookCard(
                                         title: item.bookTitle ?? "未命名",
@@ -51,17 +67,21 @@ struct HomeView: View {
                             }
                         }
                     }
-                    if !latest.isEmpty {
-                        section("最近上新") {
-                            ForEach(latest) { b in bookLink(b) }
+                    if settings.homeLayout.showCollections, !playlists.isEmpty || !series.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("书单与系列").font(.title2.bold()).padding(.horizontal, 16)
+                            ForEach(playlists.prefix(4).map { $0 }) { p in
+                                NavigationLink(value: PlaylistRoute(id: p.id)) {
+                                    collectionRow("music.note.list", p.title, "\(p.count) 本")
+                                }
+                            }
+                            ForEach(series.prefix(2).map { $0 }) { s in
+                                NavigationLink(value: SeriesRoute(id: s.id)) {
+                                    collectionRow("books.vertical", s.displayTitle, s.author ?? "")
+                                }
+                            }
                         }
-                    } else if shelfCount == nil && !failed {
-                        HStack { Spacer(); ProgressView(); Spacer() }
-                    }
-                    if !favorites.isEmpty {
-                        section("我的收藏") {
-                            ForEach(favorites) { b in bookLink(b) }
-                        }
+                        .buttonStyle(.plain)
                     }
                     if shelfCount == 0 {
                         ErrorBanner(text: "还没有书籍")
@@ -73,6 +93,8 @@ struct HomeView: View {
         .background(Color(.systemGroupedBackground).ignoresSafeArea())
         .navigationTitle("首页")
         .navigationDestination(for: BookRoute.self) { BookDetailView(bookId: $0.id) }
+        .navigationDestination(for: PlaylistRoute.self) { PlaylistDetailView(playlistId: $0.id) {} }
+        .navigationDestination(for: SeriesRoute.self) { SeriesDetailView(seriesId: $0.id) }
         .searchable(text: $query, prompt: "搜索书名、作者、演播者")
         .safeAreaInset(edge: .bottom) { MiniPlayerBar() }
         .refreshable { await load() }
@@ -136,6 +158,26 @@ struct HomeView: View {
             }
         }
         .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+    }
+
+    private var recommended: [Book] {
+        var seen = Set<String>()
+        return (favorites + latest).filter { seen.insert($0.id).inserted }.prefix(6).map { $0 }
+    }
+
+    private func collectionRow(_ icon: String, _ title: String, _ sub: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon).font(.title3).foregroundColor(.orange).frame(width: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.subheadline.weight(.semibold)).foregroundColor(.primary).lineLimit(1)
+                if !sub.isEmpty { Text(sub).font(.caption).foregroundColor(.secondary).lineLimit(1) }
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.caption).foregroundColor(.secondary)
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Color(.secondarySystemGroupedBackground)))
         .padding(.horizontal, 16)
     }
 
@@ -214,8 +256,10 @@ struct HomeView: View {
         }
         async let d: Bool = api.loadCached([Playlist].self, "/api/playlists") { p in
             playlistCount = p.count
+            playlists = p
         }
-        let (ra, rb, _, _) = await (a, b, c, d)
+        async let e: Bool = api.loadCached([Series].self, "/api/v1/series") { series = $0 }
+        let (ra, rb, _, _, _) = await (a, b, c, d, e)
         failed = !ra
         if rb { recentReady = true }
     }
