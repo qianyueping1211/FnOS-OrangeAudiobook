@@ -9,11 +9,11 @@ struct HomeView: View {
     @EnvironmentObject private var settings: SettingsStore
 
     // 每一块数据独立加载、独立显示；打开时先用上次缓存的内容，不再等全部请求完成
-    @State private var recent: [RecentItem] = []
+    @State private var allRecent: [RecentItem] = []
     @State private var recentReady = false
-    @State private var latest: [Book] = []
+    @State private var allLatest: [Book] = []
     @State private var shelfCount: Int?
-    @State private var favorites: [Book] = []
+    @State private var allFavorites: [Book] = []
     @State private var favCount: Int?
     @State private var playlistCount: Int?
     @State private var playlists: [Playlist] = []
@@ -21,6 +21,10 @@ struct HomeView: View {
     @State private var failed = false
     @State private var query = ""
     @State private var starting = false
+
+    private var latest: [Book] { allLatest.filter { !settings.hidden($0) } }
+    private var favorites: [Book] { allFavorites.filter { !settings.hidden($0) } }
+    private var recent: [RecentItem] { allRecent.filter { !settings.hidden($0) } }
 
     private var searching: Bool {
         !query.trimmingCharacters(in: .whitespaces).isEmpty
@@ -40,13 +44,13 @@ struct HomeView: View {
                     }
                     if settings.homeLayout.showStats { tiles }
                     if settings.homeLayout.showRecommended, !recommended.isEmpty {
-                        section("为你推荐") {
+                        section("为你推荐", more: .shelf) {
                             ForEach(recommended) { b in bookLink(b) }
                         }
                     }
                     if settings.homeLayout.showRecentlyAdded {
                         if !latest.isEmpty {
-                            section("最近上新") {
+                            section("最近上新", more: .shelf) {
                                 ForEach(latest) { b in bookLink(b) }
                             }
                         } else if shelfCount == nil && !failed {
@@ -54,7 +58,7 @@ struct HomeView: View {
                         }
                     }
                     if settings.homeLayout.showRecent, !recent.isEmpty {
-                        section("最近收听") {
+                        section("最近收听", more: .history) {
                             ForEach(recent.prefix(4).map { $0 }) { item in
                                 NavigationLink(value: BookRoute(id: item.bookId)) {
                                     BookCard(
@@ -69,7 +73,12 @@ struct HomeView: View {
                     }
                     if settings.homeLayout.showCollections, !playlists.isEmpty || !series.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("书单与系列").font(.title2.bold()).padding(.horizontal, 16)
+                            HStack {
+                                Text("书单与系列").font(.title2.bold())
+                                Spacer()
+                                moreButton(.playlists)
+                            }
+                            .padding(.horizontal, 16)
                             ForEach(playlists.prefix(4).map { $0 }) { p in
                                 NavigationLink(value: PlaylistRoute(id: p.id)) {
                                     collectionRow("music.note.list", p.title, "\(p.count) 本")
@@ -215,11 +224,33 @@ struct HomeView: View {
         .buttonStyle(.plain)
     }
 
-    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+    private enum MoreTarget { case shelf, history, playlists }
+
+    @ViewBuilder
+    private func moreButton(_ t: MoreTarget) -> some View {
+        switch t {
+        case .shelf:
+            Button { router.selection = 1 } label: { moreLabel }
+        case .playlists:
+            Button { router.selection = 2 } label: { moreLabel }
+        case .history:
+            NavigationLink { HistoryView() } label: { moreLabel }
+        }
+    }
+
+    private var moreLabel: some View {
+        HStack(spacing: 2) { Text("更多"); Image(systemName: "chevron.right").font(.caption2) }
+            .font(.subheadline).foregroundColor(.orange)
+    }
+
+    private func section<Content: View>(_ title: String, more: MoreTarget, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title)
-                .font(.title2.bold())
-                .padding(.horizontal, 16)
+            HStack {
+                Text(title).font(.title2.bold())
+                Spacer()
+                moreButton(more)
+            }
+            .padding(.horizontal, 16)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
                     content()
@@ -242,16 +273,16 @@ struct HomeView: View {
     private func load() async {
         let api = APIClient.shared
         async let a: Bool = api.loadCached(PageResponse<Book>.self, "/api/books/page", query: ["page_size": "12", "sort": "created"]) { p in
-            latest = p.items
+            allLatest = p.items
             shelfCount = p.total ?? p.items.count
         }
         async let b: Bool = api.loadCached([RecentItem].self, "/api/progress/recent") { r in
             var seen = Set<String>()
-            recent = r.filter { seen.insert($0.bookId).inserted }.prefix(10).map { $0 }
+            allRecent = r.filter { seen.insert($0.bookId).inserted }.prefix(10).map { $0 }
             recentReady = true
         }
         async let c: Bool = api.loadCached([Book].self, "/api/favorites") { f in
-            favorites = Array(f.prefix(20))
+            allFavorites = Array(f.prefix(20))
             favCount = f.count
         }
         async let d: Bool = api.loadCached([Playlist].self, "/api/playlists") { p in

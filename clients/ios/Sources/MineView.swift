@@ -101,7 +101,9 @@ struct MineView: View {
 }
 
 struct FavoritesView: View {
-    @State private var books: [Book] = []
+    @EnvironmentObject private var settings: SettingsStore
+    @State private var allBooks: [Book] = []
+    private var books: [Book] { allBooks.filter { !settings.hidden($0) } }
     @State private var loaded = false
 
     var body: some View {
@@ -122,7 +124,7 @@ struct FavoritesView: View {
     }
 
     private func load() async {
-        if let b = await APIClient.shared.fetch([Book].self, "/api/favorites") { books = b }
+        if let b = await APIClient.shared.fetch([Book].self, "/api/favorites") { allBooks = b }
         loaded = true
     }
 }
@@ -200,7 +202,7 @@ struct HistoryView: View {
         summary = await APIClient.shared.fetch(HistorySummary.self, "/api/history/summary")
         if let r = await APIClient.shared.fetch([RecentItem].self, "/api/progress/recent") {
             var seen = Set<String>()
-            items = r.filter { seen.insert($0.bookId).inserted }
+            items = r.filter { !SettingsStore.shared.hidden($0) && seen.insert($0.bookId).inserted }
         }
         loaded = true
     }

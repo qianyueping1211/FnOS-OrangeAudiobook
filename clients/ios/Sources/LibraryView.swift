@@ -10,6 +10,7 @@ final class LibraryModel: ObservableObject {
     @Published var failed = false
 
     private var page = 1
+    private var rawLoaded = 0
     private let pageSize = 30
     private var generation = 0
     private var libraryId: String?
@@ -37,7 +38,8 @@ final class LibraryModel: ObservableObject {
         loading = items.isEmpty
         let ok = await APIClient.shared.loadCached(PageResponse<Book>.self, "/api/books/page", query: params(page: 1)) { [weak self] p in
             guard let self = self, g == self.generation else { return }
-            self.items = p.items
+            self.items = p.items.filter { $0.libraryType != "source" }
+            self.rawLoaded = p.items.count
             self.total = p.total ?? p.items.count
             self.page = 1
         }
@@ -48,7 +50,7 @@ final class LibraryModel: ObservableObject {
     }
 
     func loadMoreIfNeeded(current: Book) async {
-        guard !loadingMore, !loading, items.count < total,
+        guard !loadingMore, !loading, rawLoaded < total,
               let idx = items.firstIndex(where: { $0.id == current.id }),
               idx >= items.count - 8 else { return }
         loadingMore = true
@@ -56,7 +58,8 @@ final class LibraryModel: ObservableObject {
         let next = page + 1
         if let p = await APIClient.shared.fetch(PageResponse<Book>.self, "/api/books/page", query: params(page: next)), g == generation {
             let existing = Set(items.map { $0.id })
-            items += p.items.filter { !existing.contains($0.id) }
+            items += p.items.filter { $0.libraryType != "source" && !existing.contains($0.id) }
+            rawLoaded += p.items.count
             page = next
             total = p.total ?? total
         }

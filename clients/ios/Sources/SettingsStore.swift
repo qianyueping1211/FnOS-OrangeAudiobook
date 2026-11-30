@@ -86,25 +86,68 @@ final class SettingsStore: ObservableObject {
         }
     }
 
+    private static let cacheKey = "settings_cache_v1"
+
+    /// 读取账号设置。用原始 JSON 解析，个别字段类型不一致也不会让整份设置丢失；
+    /// 先套用上次缓存，再用服务器数据覆盖。
     func load() async {
-        await APIClient.shared.loadCached(ServerSettings.self, "/api/settings") { [weak self] s in
-            self?.apply(s)
+        if let d = UserDefaults.standard.data(forKey: Self.cacheKey),
+           let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+            apply(obj)
+        }
+        guard let (data, _) = try? await APIClient.shared.raw("GET", "/api/settings"),
+              let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
+        UserDefaults.standard.set(data, forKey: Self.cacheKey)
+        apply(obj)
+        await loadSourceLibraries()
+    }
+
+    /// 在线书源对应的托管书库 id：开关关闭时用它隐藏在线书
+    @Published var sourceLibraryIds: Set<String> = []
+
+    func loadSourceLibraries() async {
+        if let libs = await APIClient.shared.fetch([LibraryInfo].self, "/api/libraries") {
+            sourceLibraryIds = Set(libs.filter { $0.libraryType == "source" }.map { $0.id })
         }
     }
 
-    private func apply(_ s: ServerSettings) {
-        if let v = s.playbackSpeed, v > 0 { playbackSpeed = v }
-        if let t = s.theme { theme = (t == "dark" || t == "light") ? t : "system" }
-        if let a = s.autoPreload { autoPreload = a }
-        let e = s.settingsJson
-        progressEnabled = (s.bookshelfProgressEnabled ?? e?.bookshelfProgressEnabled) != false
-        onlineBooks = (s.onlineBooksEnabled ?? e?.onlineBooksEnabled) != false
-        if let l = e?.bookshelfLibraryId { libraryId = l.isEmpty ? nil : l }
-        if let v = e?.bookshelfSortBy, ["createdAt", "title", "author", "year"].contains(v) { sortBy = v }
-        if let v = e?.bookshelfIconSize, ["small", "medium", "large"].contains(v) { iconSize = v }
-        if let v = e?.bookshelfCoverShape, ["square", "rect"].contains(v) { coverShape = v }
-        if let h = e?.homeLayout ?? s.homeLayout { homeLayout = h }
-        if let v = e?.bookshelfViewMode { viewMode = v == "list" ? "list" : "grid" }
+    /// 和网页端一致：书架永远不显示在线书；开关关闭时其它地方也隐藏。
+    func isOnline(libraryType: String?, libraryId: String?) -> Bool {
+        if libraryType == "source" { return true }
+        if let l = libraryId { return sourceLibraryIds.contains(l) }
+        return false
+    }
+
+    func hidden(_ b: Book) -> Bool { !onlineBooks && isOnline(libraryType: b.libraryType, libraryId: b.libraryId) }
+    func hidden(_ r: RecentItem) -> Bool { !onlineBooks && isOnline(libraryType: nil, libraryId: r.libraryId) }
+
+    private func apply(_ o: [String: Any]) {
+        let e = o["settings_json"] as? [String: Any] ?? [:]
+        func pick(_ k: String) -> Any? {
+            if let v = o[k], !(v is NSNull) { return v }
+            if let v = e[k], !(v is NSNull) { return v }
+            return nil
+        }
+        if let v = (pick("playback_speed") as? NSNumber)?.doubleValue, v > 0 { playbackSpeed = v }
+        if let t = pick("theme") as? String { theme = (t == "dark" || t == "light") ? t : "system" }
+        if let a = pick("auto_preload") as? Bool { autoPreload = a }
+        progressEnabled = (pick("bookshelf_progress_enabled") as? Bool) != false
+        onlineBooks = (pick("online_books_enabled") as? Bool) != false
+        if let l = pick("bookshelf_library_id") as? String { libraryId = l.isEmpty ? nil : l }
+        if let v = pick("bookshelf_sort_by") as? String, ["createdAt", "title", "author", "year"].contains(v) { sortBy = v }
+        if let v = pick("bookshelf_icon_size") as? String, ["small", "medium", "large"].contains(v) { iconSize = v }
+        if let v = pick("bookshelf_cover_shape") as? String, ["square", "rect"].contains(v) { coverShape = v }
+        if let v = pick("bookshelf_view_mode") as? String { viewMode = v == "list" ? "list" : "grid" }
+        if let h = pick("home_layout") as? [String: Any] {
+            var l = HomeLayout()
+            l.showHero = h["show_hero"] as? Bool ?? true
+            l.showStats = h["show_stats"] as? Bool ?? true
+            l.showRecommended = h["show_recommended"] as? Bool ?? true
+            l.showRecent = h["show_recent"] as? Bool ?? true
+            l.showRecentlyAdded = h["show_recently_added"] as? Bool ?? true
+            l.showCollections = h["show_collections"] as? Bool ?? true
+            homeLayout = l
+        }
     }
 
     private func save(_ patch: [String: Any]) {
@@ -125,7 +168,7 @@ final class SettingsStore: ObservableObject {
     }
     func setAutoPreload(_ v: Bool) { autoPreload = v; save(["auto_preload": v]) }
     func setProgress(_ v: Bool) { progressEnabled = v; save(["bookshelf_progress_enabled": v]) }
-    func setOnlineBooks(_ v: Bool) { onlineBooks = v; save(["online_books_enabled": v]) }
+    func setOnlineBooks(_ v: Bool) { onlineBooks = v; save(["online_books_enabled": v]); Task { await loadSourceLibraries() } }
     func setLibrary(_ v: String?) { libraryId = v; save(["bookshelf_library_id": v ?? ""]) }
     func setSort(_ v: String) { sortBy = v; save(["bookshelf_sort_by": v]) }
     func setIconSize(_ v: String) { iconSize = v; save(["bookshelf_icon_size": v]) }
