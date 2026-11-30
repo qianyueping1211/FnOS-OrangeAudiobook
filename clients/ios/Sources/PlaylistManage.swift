@@ -1,16 +1,18 @@
 import SwiftUI
 
-/// 书单「管理内容」：和网页端一致，分「已选」和「搜索添加」两页；可搜本地书架，开启在线书籍后也能搜在线书源，已选可拖动排序、删除。
+/// 书单「管理内容」：统一胶囊分段 + 无框通透列表 + 未输入时自动展示书架最近书籍方便一键勾选。
 struct PlaylistManageSheet: View {
     let playlistId: String
     let initial: [PlaylistItem]
     let onSaved: (Playlist) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var scheme
     @EnvironmentObject private var settings: SettingsStore
     @State private var selected: [PlaylistItem] = []
     @State private var tab = 1          // 0 已选 / 1 搜索
     @State private var query = ""
+    @State private var suggested: [Book] = []
     @State private var local: [Book] = []
     @State private var online: [OnlineBookItem] = []
     @State private var busy = false
@@ -19,26 +21,37 @@ struct PlaylistManageSheet: View {
     @State private var saving = false
     @State private var error: String?
 
-    private func has(_ id: String) -> Bool { selected.contains { $0.itemType == "book" && $0.itemId == id } }
+    private func has(_ id: String) -> Bool {
+        selected.contains { $0.itemType == "book" && $0.itemId == id }
+    }
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                Picker("", selection: $tab) {
-                    Text("已选（\(selected.count)）").tag(0)
-                    Text("搜索添加").tag(1)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, 16).padding(.vertical, 8)
+            VStack(spacing: 10) {
+                OrangeSegmentedControl(
+                    titles: ["已选 (\(selected.count))", "搜索添加"],
+                    selection: $tab
+                )
+                .padding(.horizontal, 16)
+                .padding(.top, 8)
 
-                if tab == 0 { selectedList } else { searchList }
+                if tab == 0 {
+                    selectedList
+                } else {
+                    searchList
+                }
             }
+            .background(PageBackdrop())
             .navigationTitle("管理内容")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("取消") { dismiss() }
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(saving ? "保存中…" : "保存") { save() }.disabled(saving)
+                    Button(saving ? "保存中…" : "保存") { save() }
+                        .fontWeight(.semibold)
+                        .disabled(saving)
                 }
             }
             .alert("保存失败", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
@@ -46,12 +59,19 @@ struct PlaylistManageSheet: View {
             } message: { Text(error ?? "") }
         }
         .onAppear { if selected.isEmpty { selected = initial } }
+        .task {
+            if let p = await APIClient.shared.fetch(PageResponse<Book>.self, "/api/books/page", query: ["page_size": "24", "sort": "created"]) {
+                suggested = p.items.filter { $0.libraryType != "source" }
+            }
+        }
     }
 
     private var selectedList: some View {
         List {
             if selected.isEmpty {
-                Text("还没有内容，去「搜索添加」里挑选").foregroundColor(.secondary)
+                ErrorBanner(text: "还没有内容，去「搜索添加」里挑选")
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
             ForEach(selected) { it in
                 HStack(spacing: 12) {
@@ -60,72 +80,175 @@ struct PlaylistManageSheet: View {
                     } else if let b = it.book {
                         CoverView(url: coverFor(b, width: 150), corner: 8).frame(width: 48, height: 48)
                     }
-                    Text(it.title).lineLimit(2)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(it.title)
+                            .font(.subheadline.weight(.medium))
+                            .lineLimit(2)
+                        if it.isSeries {
+                            Text("系列").font(.caption).foregroundColor(Theme.accent)
+                        } else if let a = it.book?.author, !a.isEmpty {
+                            Text(a).font(.caption).foregroundColor(.secondary).lineLimit(1)
+                        }
+                    }
                     Spacer()
-                    if it.isSeries { Text("系列").font(.caption).foregroundColor(.secondary) }
                 }
+                .listRowBackground(Color.clear)
             }
             .onMove { selected.move(fromOffsets: $0, toOffset: $1) }
             .onDelete { selected.remove(atOffsets: $0) }
         }
         .listStyle(.plain)
+        .scrollContentBackground(.hidden)
         .environment(\.editMode, .constant(.active))
     }
 
     private var searchList: some View {
-        List {
-            HStack {
-                Image(systemName: "magnifyingglass").foregroundColor(.secondary)
-                TextField("搜索书名", text: $query)
-                    .textInputAutocapitalization(.never)
-                    .submitLabel(.search)
-            }
-            if query.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text("输入书名搜索，点击即可加入或移出书单").foregroundColor(.secondary).font(.footnote)
-            } else {
-                Section(header: Text("书架")) {
-                    if busy && local.isEmpty { ProgressView() }
-                    else if local.isEmpty { Text("没有匹配的书").foregroundColor(.secondary) }
-                    ForEach(local) { b in
-                        Button { toggle(b) } label: {
-                            HStack(spacing: 12) {
-                                CoverView(url: coverFor(b, width: 150), corner: 8).frame(width: 48, height: 48)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(b.displayTitle).foregroundColor(.primary).lineLimit(2)
-                                    if let a = b.author, !a.isEmpty { Text(a).font(.caption).foregroundColor(.secondary) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                // 统一圆角搜索栏
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundColor(.secondary)
+                    TextField("搜索书名、作者或演播者", text: $query)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.search)
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .foregroundColor(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 11)
+                .glassSurface(cornerRadius: 12)
+                .padding(.horizontal, 16)
+
+                let trimmed = query.trimmingCharacters(in: .whitespaces)
+                if trimmed.isEmpty {
+                    Text("从书架快速添加")
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 16)
+
+                    if suggested.isEmpty {
+                        HStack { Spacer(); ProgressView().tint(Theme.accent); Spacer() }.padding(.top, 24)
+                    } else {
+                        bookSelectionList(suggested)
+                    }
+                } else {
+                    Text("本地书架")
+                        .font(.caption.weight(.bold))
+                        .foregroundColor(.secondary)
+                        .padding(.horizontal, 16)
+
+                    if busy && local.isEmpty {
+                        HStack { Spacer(); ProgressView().tint(Theme.accent); Spacer() }.padding(.vertical, 12)
+                    } else if local.isEmpty {
+                        ErrorBanner(text: "书架里没有匹配的书").padding(.horizontal, 16)
+                    } else {
+                        bookSelectionList(local)
+                    }
+
+                    if settings.onlineBooks {
+                        Text("在线书源")
+                            .font(.caption.weight(.bold))
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 6)
+
+                        if busy && online.isEmpty {
+                            HStack { Spacer(); ProgressView().tint(Theme.accent); Spacer() }.padding(.vertical, 12)
+                        } else if online.isEmpty {
+                            ErrorBanner(text: onlineError.isEmpty ? "没有在线结果" : onlineError).padding(.horizontal, 16)
+                        } else {
+                            VStack(spacing: 0) {
+                                ForEach(Array(online.enumerated()), id: \.element.id) { idx, it in
+                                    Button { Task { await addOnline(it) } } label: {
+                                        HStack(spacing: 12) {
+                                            CoverView(url: it.coverUrl.flatMap { URL(string: $0) }, corner: 9)
+                                                .frame(width: 50, height: 50)
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(it.title ?? "未命名")
+                                                    .font(.subheadline.weight(.medium))
+                                                    .foregroundColor(.primary)
+                                                    .lineLimit(2)
+                                                    .multilineTextAlignment(.leading)
+                                                if !it.creditText.isEmpty {
+                                                    Text(it.creditText)
+                                                        .font(.caption)
+                                                        .foregroundColor(.secondary)
+                                                        .lineLimit(1)
+                                                }
+                                            }
+                                            Spacer()
+                                            if importing == it.id {
+                                                ProgressView().tint(Theme.accent)
+                                            } else {
+                                                Image(systemName: "plus.circle")
+                                                    .font(.title3)
+                                                    .foregroundColor(.secondary)
+                                            }
+                                        }
+                                        .padding(.horizontal, 16)
+                                        .padding(.vertical, 10)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(!importing.isEmpty)
+                                    if idx < online.count - 1 {
+                                        HairlineDivider(leading: 78)
+                                    }
                                 }
-                                Spacer()
-                                Image(systemName: has(b.id) ? "checkmark.circle.fill" : "plus.circle")
-                                    .foregroundColor(has(b.id) ? .orange : .secondary)
                             }
                         }
                     }
                 }
-                if settings.onlineBooks {
-                    Section(header: Text("在线书源")) {
-                        if busy && online.isEmpty { ProgressView() }
-                        else if online.isEmpty { Text(onlineError.isEmpty ? "没有在线结果" : onlineError).foregroundColor(.secondary) }
-                        ForEach(online) { it in
-                            Button { Task { await addOnline(it) } } label: {
-                                HStack(spacing: 12) {
-                                    CoverView(url: it.coverUrl.flatMap { URL(string: $0) }, corner: 8).frame(width: 48, height: 48)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(it.title ?? "未命名").foregroundColor(.primary).lineLimit(2)
-                                        Text([it.author, it.narrator].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · "))
-                                            .font(.caption).foregroundColor(.secondary)
-                                    }
-                                    Spacer()
-                                    if importing == it.id { ProgressView() } else { Image(systemName: "plus.circle").foregroundColor(.secondary) }
-                                }
+            }
+            .padding(.bottom, 24)
+        }
+        .task(id: query) { await runSearch() }
+    }
+
+    private func bookSelectionList(_ books: [Book]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(Array(books.enumerated()), id: \.element.id) { idx, b in
+                Button { toggle(b) } label: {
+                    HStack(spacing: 12) {
+                        CoverView(url: coverFor(b, width: 150), corner: 9)
+                            .frame(width: 50, height: 50)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(b.displayTitle)
+                                .font(.subheadline.weight(.medium))
+                                .foregroundColor(.primary)
+                                .lineLimit(2)
+                                .multilineTextAlignment(.leading)
+                            if let a = b.author, !a.isEmpty {
+                                Text(a)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                                    .lineLimit(1)
                             }
-                            .disabled(!importing.isEmpty)
                         }
+                        Spacer()
+                        Image(systemName: has(b.id) ? "checkmark.circle.fill" : "plus.circle")
+                            .font(.title3)
+                            .foregroundColor(has(b.id) ? Theme.accent : .secondary)
                     }
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                if idx < books.count - 1 {
+                    HairlineDivider(leading: 78)
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .task(id: query) { await runSearch() }
     }
 
     private func toggle(_ b: Book) {

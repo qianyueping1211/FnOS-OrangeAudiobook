@@ -248,11 +248,10 @@ struct SleepSheet: View {
             }
             .padding(.top, 18)
 
-            Picker("", selection: $byEpisodes) {
-                Text("按时间").tag(false)
-                Text("按集数").tag(true)
-            }
-            .pickerStyle(.segmented)
+            OrangeSegmentedControl(
+                titles: ["按时间", "按集数"],
+                selection: Binding(get: { byEpisodes ? 1 : 0 }, set: { byEpisodes = ($0 == 1) })
+            )
 
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                 if byEpisodes {

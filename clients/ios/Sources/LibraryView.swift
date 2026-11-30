@@ -252,37 +252,42 @@ struct LibraryView: View {
 
     private var listBody: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 6) {
                 libraryChipBar
                 seriesRow
                 banner
-                LazyVStack(spacing: 10) {
-                    ForEach(model.items) { b in
-                        NavigationLink(value: BookRoute(id: b.id)) {
-                            HStack(spacing: 12) {
-                                BookRow(book: b)
-                                Spacer(minLength: 4)
-                                if settings.progressEnabled, let badge = b.progressBadge {
-                                    Text(badge)
-                                        .font(.caption2.weight(.semibold).monospacedDigit())
-                                        .foregroundColor(badge == "已读" ? .green : Theme.accent)
-                                        .padding(.horizontal, 8)
-                                        .padding(.vertical, 3)
-                                        .background((badge == "已读" ? Color.green : Theme.accent).opacity(0.15), in: Capsule())
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(model.items.enumerated()), id: \.element.id) { idx, b in
+                        VStack(spacing: 0) {
+                            NavigationLink(value: BookRoute(id: b.id)) {
+                                HStack(spacing: 12) {
+                                    BookRow(book: b)
+                                    Spacer(minLength: 4)
+                                    if settings.progressEnabled, let badge = b.progressBadge {
+                                        Text(badge)
+                                            .font(.caption2.weight(.semibold).monospacedDigit())
+                                            .foregroundColor(badge == "已读" ? .green : Theme.accent)
+                                            .padding(.horizontal, 8)
+                                            .padding(.vertical, 3)
+                                            .background((badge == "已读" ? Color.green : Theme.accent).opacity(0.15), in: Capsule())
+                                    }
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary.opacity(0.6))
                                 }
-                                Image(systemName: "chevron.right")
-                                    .font(.caption2)
-                                    .foregroundColor(.secondary)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
+                                .contentShape(Rectangle())
                             }
-                            .padding(12)
-                            .glassSurface(cornerRadius: 16)
+                            .buttonStyle(.plain)
+                            .onAppear { Task { await model.loadMoreIfNeeded(current: b) } }
+                            if idx < model.items.count - 1 {
+                                HairlineDivider(leading: 84)
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .onAppear { Task { await model.loadMoreIfNeeded(current: b) } }
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 8)
+                .padding(.top, 6)
                 footer
             }
             .padding(.bottom, 16)

@@ -11,9 +11,10 @@ struct PlaylistsView: View {
         ScrollView {
             if loaded && lists.isEmpty {
                 ErrorBanner(text: "还没有书单，点右上角 + 新建一个")
-                    .padding(.top, 40)
+                    .padding(.top, 48)
             }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 156), spacing: 14, alignment: .top)], spacing: 16) {
+            // 与首页、书架完全统一的「无外框大封面 + 下方文字」网格规范
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 156), spacing: 16, alignment: .top)], spacing: 22) {
                 ForEach(lists) { p in
                     NavigationLink(value: PlaylistRoute(id: p.id)) { card(p) }
                         .buttonStyle(.plain)
@@ -54,32 +55,20 @@ struct PlaylistsView: View {
     }
 
     private func card(_ p: Playlist) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            CoverView(
-                url: p.books?.first.flatMap { coverFor($0, width: 320) },
-                corner: 14,
-                badge: "\(p.count) 本"
-            )
+        let coverURLs: [URL?] = (p.books ?? []).prefix(4).map { coverFor($0, width: 300) }
+        return VStack(alignment: .leading, spacing: 8) {
+            PlaylistCollageCover(urls: coverURLs, corner: 14)
             VStack(alignment: .leading, spacing: 2) {
                 Text(p.title)
-                    .font(.subheadline.weight(.bold))
+                    .font(.subheadline.weight(.semibold))
                     .foregroundColor(.primary)
                     .lineLimit(1)
-                if let d = p.description, !d.isEmpty {
-                    Text(d)
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                        .lineLimit(1)
-                } else {
-                    Text("\(p.count) 部有声书")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
-                }
+                Text(p.description?.isEmpty == false ? p.description! : "\(p.count) 部有声书")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                    .lineLimit(1)
             }
-            .padding(.horizontal, 2)
         }
-        .padding(10)
-        .glassSurface(cornerRadius: 18)
     }
 
     private func create() {
@@ -122,79 +111,83 @@ struct PlaylistDetailView: View {
         return q.isEmpty ? all : all.filter { $0.title.lowercased().contains(q) }
     }
 
-    private var heroCoverURL: URL? {
-        if let first = playlist?.entries.first {
-            if first.isSeries { return first.series?.cover }
-            if let b = first.book { return coverFor(b, width: 400) }
+    private var collageURLs: [URL?] {
+        guard let p = playlist else { return [] }
+        let fromEntries: [URL?] = p.entries.prefix(4).map { it in
+            if it.isSeries { return it.series?.cover }
+            return it.book.flatMap { coverFor($0, width: 320) }
         }
-        return playlist?.books?.first.flatMap { coverFor($0, width: 400) }
+        if !fromEntries.isEmpty { return fromEntries }
+        return (p.books ?? []).prefix(4).map { coverFor($0, width: 320) }
+    }
+
+    private var heroCoverURL: URL? {
+        collageURLs.compactMap { $0 }.first
     }
 
     var body: some View {
         ScrollView {
             if let p = playlist {
-                VStack(spacing: 16) {
-                    // 方案 B 书单头部卡片
-                    VStack(spacing: 12) {
-                        CoverView(url: heroCoverURL, corner: 16)
-                            .frame(width: 148, height: 148)
-                        Text(p.title)
-                            .font(.title2.bold())
-                            .multilineTextAlignment(.center)
-                        if let d = p.description, !d.isEmpty {
-                            Text(d)
-                                .font(.subheadline)
+                VStack(spacing: 20) {
+                    // 悬浮无框头部（与书籍详情页、系列详情页完全统一）
+                    VStack(spacing: 14) {
+                        PlaylistCollageCover(urls: collageURLs, corner: 18)
+                            .frame(width: 180, height: 180)
+                            .shadow(color: .black.opacity(0.42), radius: 22, y: 12)
+
+                        VStack(spacing: 5) {
+                            Text(p.title)
+                                .font(.title2.bold())
+                                .multilineTextAlignment(.center)
+                            Text("共 \(p.entries.count) 项" + ((p.description ?? "").isEmpty ? "" : " · \(p.description!)"))
+                                .font(.caption)
                                 .foregroundColor(.secondary)
                                 .multilineTextAlignment(.center)
+                                .lineLimit(2)
                         }
-                        HStack(spacing: 10) {
-                            Text("共 \(p.entries.count) 项")
-                                .font(.caption.weight(.semibold))
-                                .foregroundColor(Theme.accent)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Theme.accent.opacity(0.16), in: Capsule())
 
+                        // 统一双操作栏（与书籍详情页完全同高同圆角）
+                        HStack(spacing: 10) {
                             Button {
-                                Haptic.tap()
+                                Haptic.strong()
                                 showManage = true
                             } label: {
                                 Label("管理内容", systemImage: "plus")
-                                    .font(.caption.weight(.bold))
+                                    .font(.subheadline.weight(.bold))
                                     .foregroundColor(.white)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 6)
-                                    .background(Theme.accent, in: Capsule())
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 13)
+                                    .background(Theme.accent, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            }
+                            .buttonStyle(.plain)
+
+                            Button {
+                                Haptic.tap()
+                                renameText = p.title
+                                editDesc = p.description ?? ""
+                                showEdit = true
+                            } label: {
+                                Label("编辑", systemImage: "pencil")
+                                    .font(.subheadline.weight(.medium))
+                                    .foregroundColor(.primary)
+                                    .padding(.horizontal, 18)
+                                    .padding(.vertical, 13)
+                                    .glassSurface(cornerRadius: 14)
                             }
                             .buttonStyle(.plain)
                         }
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(18)
-                    .glassSurface(cornerRadius: 22)
+                    .padding(.horizontal, 16)
+                    .padding(.top, 8)
 
+                    // Apple Music 风格无框通透列表 + 细腻左缩进分割线
                     if p.entries.isEmpty {
-                        VStack(spacing: 12) {
-                            Text("书单还是空的").foregroundColor(.secondary)
-                            Button {
-                                showManage = true
-                            } label: {
-                                Text("添加书籍")
-                                    .font(.subheadline.weight(.bold))
-                                    .foregroundColor(.white)
-                                    .padding(.horizontal, 20)
-                                    .padding(.vertical, 10)
-                                    .background(Theme.accent, in: Capsule())
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 28)
-                        .glassSurface(cornerRadius: 18)
+                        ErrorBanner(text: "书单还是空的，点上方「管理内容」添加书籍")
+                            .padding(.top, 20)
                     } else {
-                        LazyVStack(spacing: 10) {
-                            ForEach(shown) { it in
-                                HStack(spacing: 10) {
+                        LazyVStack(spacing: 0) {
+                            ForEach(Array(shown.enumerated()), id: \.element.id) { idx, it in
+                                VStack(spacing: 0) {
                                     if it.isSeries {
                                         NavigationLink(value: SeriesRoute(id: it.itemId)) {
                                             HStack(spacing: 12) {
@@ -212,8 +205,11 @@ struct PlaylistDetailView: View {
                                                 Spacer()
                                                 Image(systemName: "chevron.right")
                                                     .font(.caption2)
-                                                    .foregroundColor(.secondary)
+                                                    .foregroundColor(.secondary.opacity(0.6))
                                             }
+                                            .padding(.horizontal, 16)
+                                            .padding(.vertical, 10)
+                                            .contentShape(Rectangle())
                                         }
                                         .buttonStyle(.plain)
                                     } else if let b = it.book {
@@ -223,14 +219,18 @@ struct PlaylistDetailView: View {
                                                 Spacer()
                                                 Image(systemName: "chevron.right")
                                                     .font(.caption2)
-                                                    .foregroundColor(.secondary)
+                                                    .foregroundColor(.secondary.opacity(0.6))
                                             }
+                                            .padding(.horizontal, 16)
+                                            .padding(.vertical, 10)
+                                            .contentShape(Rectangle())
                                         }
                                         .buttonStyle(.plain)
                                     }
+                                    if idx < shown.count - 1 {
+                                        HairlineDivider(leading: 84)
+                                    }
                                 }
-                                .padding(12)
-                                .glassSurface(cornerRadius: 16)
                                 .contextMenu {
                                     Button(role: .destructive) {
                                         removeItem(it)
@@ -242,8 +242,7 @@ struct PlaylistDetailView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                .padding(.bottom, 24)
             } else {
                 HStack { Spacer(); ProgressView(); Spacer() }.padding(.top, 60)
             }
@@ -265,6 +264,8 @@ struct PlaylistDetailView: View {
                     TextField("书单名称", text: $renameText)
                     TextField("描述（可选）", text: $editDesc, axis: .vertical).lineLimit(2...5)
                 }
+                .scrollContentBackground(.hidden)
+                .background(PageBackdrop())
                 .navigationTitle("编辑书单")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
@@ -417,6 +418,8 @@ struct AddToPlaylistSheet: View {
                     Section { Text(m).font(.footnote).foregroundColor(.secondary) }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .background(PageBackdrop())
             .navigationTitle("加入书单")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -2,7 +2,7 @@ import SwiftUI
 import AVKit
 import UIKit
 
-// MARK: - 方案 B · 沉浸流媒体风设计令牌
+// MARK: - 方案 B · 沉浸流媒体风统一设计规范（Apple Music / Podcasts 标准）
 
 enum Theme {
     /// 主品牌亮橙 #FF7A1A
@@ -16,17 +16,23 @@ enum Theme {
         scheme == .dark ? darkCanvas : lightCanvas
     }
 
+    /// 柔和容器底色（深色模式下低对比度，避免生硬灰框感）
     static func glassFill(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.08) : Color(.secondarySystemGroupedBackground)
+        scheme == .dark ? Color.white.opacity(0.055) : Color(.secondarySystemGroupedBackground)
     }
 
+    /// 极细轮廓线
     static func glassStroke(_ scheme: ColorScheme) -> Color {
-        scheme == .dark ? Color.white.opacity(0.13) : Color.black.opacity(0.06)
+        scheme == .dark ? Color.white.opacity(0.075) : Color.black.opacity(0.05)
     }
 
     static func chipFill(_ scheme: ColorScheme, active: Bool) -> Color {
         if active { return accent }
-        return scheme == .dark ? Color.white.opacity(0.09) : Color(.secondarySystemFill)
+        return scheme == .dark ? Color.white.opacity(0.075) : Color(.secondarySystemFill)
+    }
+
+    static func divider(_ scheme: ColorScheme) -> Color {
+        scheme == .dark ? Color.white.opacity(0.08) : Color.black.opacity(0.08)
     }
 }
 
@@ -39,10 +45,10 @@ struct PageBackdrop: View {
             Theme.canvas(scheme)
             if scheme == .dark {
                 RadialGradient(
-                    colors: [Theme.accent.opacity(0.20), Color.clear],
+                    colors: [Theme.accent.opacity(0.16), Color.clear],
                     center: .topLeading,
                     startRadius: 10,
-                    endRadius: 340
+                    endRadius: 300
                 )
             }
         }
@@ -52,7 +58,7 @@ struct PageBackdrop: View {
 
 struct GlassSurfaceModifier: ViewModifier {
     @Environment(\.colorScheme) private var scheme
-    var cornerRadius: CGFloat = 18
+    var cornerRadius: CGFloat = 16
 
     func body(content: Content) -> some View {
         content
@@ -62,14 +68,113 @@ struct GlassSurfaceModifier: ViewModifier {
             )
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .stroke(Theme.glassStroke(scheme), lineWidth: 1)
+                    .stroke(Theme.glassStroke(scheme), lineWidth: 0.75)
             )
     }
 }
 
 extension View {
-    func glassSurface(cornerRadius: CGFloat = 18) -> some View {
+    func glassSurface(cornerRadius: CGFloat = 16) -> some View {
         modifier(GlassSurfaceModifier(cornerRadius: cornerRadius))
+    }
+}
+
+/// 统一细腻分割线（Apple Music 风格列表行间使用，取代每行套边框）
+struct HairlineDivider: View {
+    @Environment(\.colorScheme) private var scheme
+    var leading: CGFloat = 70
+
+    var body: some View {
+        Rectangle()
+            .fill(Theme.divider(scheme))
+            .frame(height: 0.5)
+            .padding(.leading, leading)
+    }
+}
+
+/// 统一全应用胶囊分段切换控件（取代所有原生灰色 SegmentedPicker）
+struct OrangeSegmentedControl: View {
+    let titles: [String]
+    @Binding var selection: Int
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(titles.indices, id: \.self) { idx in
+                let active = (selection == idx)
+                Button {
+                    Haptic.tap()
+                    withAnimation(.spring(response: 0.25, dampingFraction: 0.82)) {
+                        selection = idx
+                    }
+                } label: {
+                    Text(titles[idx])
+                        .font(.caption.weight(active ? .bold : .medium))
+                        .foregroundColor(active ? .white : .secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background(
+                            Capsule()
+                                .fill(active ? Theme.accent : Color.clear)
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(3)
+        .background(
+            Capsule()
+                .fill(scheme == .dark ? Color.white.opacity(0.07) : Color(.secondarySystemFill))
+        )
+        .overlay(
+            Capsule()
+                .stroke(Theme.glassStroke(scheme), lineWidth: 0.75)
+        )
+    }
+}
+
+/// 书单四宫格拼图封面（多本书自动拼 2×2，单本/空书单优雅展示单封面）
+struct PlaylistCollageCover: View {
+    let urls: [URL?]
+    var corner: CGFloat = 14
+
+    private var validURLs: [URL] {
+        urls.compactMap { $0 }
+    }
+
+    var body: some View {
+        Group {
+            if validURLs.count >= 4 {
+                Color(.secondarySystemFill)
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay(
+                        VStack(spacing: 1.5) {
+                            HStack(spacing: 1.5) {
+                                cell(validURLs[0])
+                                cell(validURLs[1])
+                            }
+                            HStack(spacing: 1.5) {
+                                cell(validURLs[2])
+                                cell(validURLs[3])
+                            }
+                        }
+                    )
+                    .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: corner, style: .continuous)
+                            .stroke(Color.white.opacity(0.10), lineWidth: 0.75)
+                    )
+                    .shadow(color: .black.opacity(0.24), radius: 10, y: 5)
+            } else {
+                CoverView(url: validURLs.first, corner: corner)
+            }
+        }
+    }
+
+    private func cell(_ url: URL) -> some View {
+        Color(.secondarySystemFill)
+            .overlay(CachedCoverImage(url: url))
+            .clipped()
     }
 }
 
@@ -187,7 +292,7 @@ struct CachedCoverImage: View {
     }
 }
 
-// MARK: - 沉浸流光封面背景
+// MARK: - 沉浸流光封面背景（压暗防白封发灰算法）
 
 struct AmbientGlowBackdrop: View {
     let url: URL?
@@ -203,23 +308,33 @@ struct AmbientGlowBackdrop: View {
 
             if let url = url {
                 CachedCoverImage(url: url)
-                    .blur(radius: 68)
-                    .saturation(darkMode ? 1.35 : 1.15)
-                    .opacity(darkMode ? 0.58 : 0.32)
-                    .scaleEffect(1.25)
+                    .blur(radius: 75)
+                    .saturation(darkMode ? 1.55 : 1.15)
+                    .brightness(darkMode ? -0.26 : 0.0)
+                    .opacity(darkMode ? 0.34 : 0.22)
+                    .scaleEffect(1.3)
             } else if darkMode {
                 RadialGradient(
-                    colors: [Theme.accent.opacity(0.32), Color.clear],
+                    colors: [Theme.accent.opacity(0.24), Color.clear],
                     center: .top,
                     startRadius: 20,
-                    endRadius: 360
+                    endRadius: 340
                 )
             }
 
+            // 顶部到中下部平滑压暗至纯深邃基底，白色/浅色封面绝不发灰变脏
             LinearGradient(
-                colors: darkMode
-                    ? [Color.black.opacity(0.28), Theme.darkCanvas.opacity(0.76), Theme.darkCanvas]
-                    : [Color.clear, Color(.systemGroupedBackground).opacity(0.82), Color(.systemGroupedBackground)],
+                stops: darkMode
+                    ? [
+                        .init(color: Theme.darkCanvas.opacity(0.25), location: 0.0),
+                        .init(color: Theme.darkCanvas.opacity(0.78), location: 0.42),
+                        .init(color: Theme.darkCanvas, location: 0.72)
+                    ]
+                    : [
+                        .init(color: Color.clear, location: 0.0),
+                        .init(color: Color(.systemGroupedBackground).opacity(0.85), location: 0.45),
+                        .init(color: Color(.systemGroupedBackground), location: 0.75)
+                    ],
                 startPoint: .top,
                 endPoint: .bottom
             )

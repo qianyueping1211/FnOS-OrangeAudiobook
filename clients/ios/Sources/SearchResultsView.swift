@@ -70,14 +70,16 @@ struct SearchResultsView: View {
     private var showOnline: Bool { settings.onlineBooks && mode != 1 }
 
     var body: some View {
-        LazyVStack(alignment: .leading, spacing: 14) {
-            // 方案 B 自定义胶囊分段栏（替代沉闷的原生灰色 SegmentedPicker）
+        LazyVStack(alignment: .leading, spacing: 12) {
             if settings.onlineBooks {
-                HStack(spacing: 8) {
-                    modePill("全部", index: 0)
-                    modePill("书架\(local.isEmpty ? "" : " (\(local.count))")", index: 1)
-                    modePill("在线\(online.isEmpty ? "" : " (\(online.count))")", index: 2)
-                }
+                OrangeSegmentedControl(
+                    titles: [
+                        "全部",
+                        "书架\(local.isEmpty ? "" : " (\(local.count))")",
+                        "在线\(online.isEmpty ? "" : " (\(online.count))")"
+                    ],
+                    selection: $mode
+                )
                 .padding(.horizontal, 16)
             }
 
@@ -90,101 +92,111 @@ struct SearchResultsView: View {
                 } else if local.isEmpty {
                     ErrorBanner(text: "本地书架没有匹配结果").padding(.horizontal, 16)
                 } else {
-                    ForEach(local) { b in
-                        NavigationLink(value: BookRoute(id: b.id)) {
-                            HStack(spacing: 12) {
-                                CoverView(url: coverFor(b, width: 200), corner: 10)
-                                    .frame(width: 58, height: 58)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(b.displayTitle)
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundColor(.primary)
-                                        .lineLimit(2)
-                                    let sub = [b.author, b.narrator]
-                                        .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
-                                        .filter { !$0.isEmpty }
-                                    let dedup = sub.count == 2 && sub[0] == sub[1] ? [sub[0]] : sub
-                                    if !dedup.isEmpty {
-                                        Text(dedup.joined(separator: " · "))
-                                            .font(.caption)
-                                            .foregroundColor(.secondary)
-                                            .lineLimit(1)
+                    VStack(spacing: 0) {
+                        ForEach(Array(local.enumerated()), id: \.element.id) { idx, b in
+                            NavigationLink(value: BookRoute(id: b.id)) {
+                                HStack(spacing: 12) {
+                                    CoverView(url: coverFor(b, width: 200), corner: 10)
+                                        .frame(width: 56, height: 56)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(b.displayTitle)
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundColor(.primary)
+                                            .lineLimit(2)
+                                        let sub = [b.author, b.narrator]
+                                            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+                                            .filter { !$0.isEmpty }
+                                        let dedup = sub.count == 2 && sub[0] == sub[1] ? [sub[0]] : sub
+                                        if !dedup.isEmpty {
+                                            Text(dedup.joined(separator: " · "))
+                                                .font(.caption)
+                                                .foregroundColor(.secondary)
+                                                .lineLimit(1)
+                                        }
                                     }
+                                    Spacer(minLength: 4)
+                                    if let badge = b.progressBadge {
+                                        Text(badge)
+                                            .font(.caption2.weight(.semibold).monospacedDigit())
+                                            .foregroundColor(badge == "已读" ? .green : Theme.accent)
+                                            .padding(.horizontal, 7)
+                                            .padding(.vertical, 3)
+                                            .background((badge == "已读" ? Color.green : Theme.accent).opacity(0.15), in: Capsule())
+                                    }
+                                    Image(systemName: "chevron.right")
+                                        .font(.caption2)
+                                        .foregroundColor(.secondary.opacity(0.6))
                                 }
-                                Spacer(minLength: 4)
-                                if let badge = b.progressBadge {
-                                    Text(badge)
-                                        .font(.caption2.weight(.semibold).monospacedDigit())
-                                        .foregroundColor(badge == "已读" ? .green : Theme.accent)
-                                        .padding(.horizontal, 7)
-                                        .padding(.vertical, 3)
-                                        .background((badge == "已读" ? Color.green : Theme.accent).opacity(0.15), in: Capsule())
-                                }
-                                Image(systemName: "chevron.right")
-                                    .font(.caption2)
-                                    .foregroundColor(.secondary)
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
+                                .contentShape(Rectangle())
                             }
-                            .padding(12)
-                            .glassSurface(cornerRadius: 16)
-                            .padding(.horizontal, 16)
+                            .buttonStyle(.plain)
+                            if idx < local.count - 1 {
+                                HairlineDivider(leading: 84)
+                            }
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
 
             if showOnline {
                 sectionTitle("在线书源", count: online.count, busy: onlineBusy)
-                    .padding(.top, showLocal ? 6 : 0)
+                    .padding(.top, showLocal ? 8 : 0)
                 if onlineBusy {
                     HStack { Spacer(); ProgressView().tint(Theme.accent); Spacer() }.padding(.vertical, 16)
                 } else if online.isEmpty {
                     ErrorBanner(text: onlineError.isEmpty ? "没有找到在线书源结果" : onlineError).padding(.horizontal, 16)
                 } else {
-                    ForEach(online) { item in
-                        Button {
-                            Haptic.tap()
-                            Task { await open(item) }
-                        } label: {
-                            HStack(spacing: 12) {
-                                CoverView(url: item.coverUrl.flatMap { URL(string: $0) }, corner: 10)
-                                    .frame(width: 58, height: 58)
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(item.title ?? "未命名")
-                                        .font(.subheadline.weight(.semibold))
-                                        .foregroundColor(.primary)
-                                        .lineLimit(2)
-                                        .multilineTextAlignment(.leading)
-                                    HStack(spacing: 6) {
-                                        Text("在线")
-                                            .font(.system(size: 10, weight: .bold))
-                                            .foregroundColor(Theme.accent)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 2)
-                                            .background(Theme.accent.opacity(0.16), in: Capsule())
-                                        if !item.creditText.isEmpty {
-                                            Text(item.creditText)
-                                                .font(.caption)
-                                                .foregroundColor(.secondary)
-                                                .lineLimit(1)
+                    VStack(spacing: 0) {
+                        ForEach(Array(online.enumerated()), id: \.element.id) { idx, item in
+                            Button {
+                                Haptic.tap()
+                                Task { await open(item) }
+                            } label: {
+                                HStack(spacing: 12) {
+                                    CoverView(url: item.coverUrl.flatMap { URL(string: $0) }, corner: 10)
+                                        .frame(width: 56, height: 56)
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(item.title ?? "未命名")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundColor(.primary)
+                                            .lineLimit(2)
+                                            .multilineTextAlignment(.leading)
+                                        HStack(spacing: 6) {
+                                            Text("在线")
+                                                .font(.system(size: 10, weight: .bold))
+                                                .foregroundColor(Theme.accent)
+                                                .padding(.horizontal, 6)
+                                                .padding(.vertical, 2)
+                                                .background(Theme.accent.opacity(0.16), in: Capsule())
+                                            if !item.creditText.isEmpty {
+                                                Text(item.creditText)
+                                                    .font(.caption)
+                                                    .foregroundColor(.secondary)
+                                                    .lineLimit(1)
+                                            }
                                         }
                                     }
+                                    Spacer(minLength: 4)
+                                    if openingId == item.id {
+                                        ProgressView().tint(Theme.accent)
+                                    } else {
+                                        Image(systemName: "chevron.right")
+                                            .font(.caption2)
+                                            .foregroundColor(.secondary.opacity(0.6))
+                                    }
                                 }
-                                Spacer(minLength: 4)
-                                if openingId == item.id {
-                                    ProgressView().tint(Theme.accent)
-                                } else {
-                                    Image(systemName: "chevron.right")
-                                        .font(.caption2)
-                                        .foregroundColor(.secondary)
-                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 10)
+                                .contentShape(Rectangle())
                             }
-                            .padding(12)
-                            .glassSurface(cornerRadius: 16)
-                            .padding(.horizontal, 16)
+                            .buttonStyle(.plain)
+                            .disabled(!openingId.isEmpty)
+                            if idx < online.count - 1 {
+                                HairlineDivider(leading: 84)
+                            }
                         }
-                        .buttonStyle(.plain)
-                        .disabled(!openingId.isEmpty)
                     }
                 }
             }

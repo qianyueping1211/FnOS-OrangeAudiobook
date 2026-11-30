@@ -237,12 +237,11 @@ struct BookDetailView: View {
                     Text("章节列表（\(chapters.count)）")
                         .font(.subheadline.weight(.bold))
                 } else {
-                    Picker("", selection: $tab) {
-                        Text("正文（\(mainIdx.count)）").tag(0)
-                        Text("番外（\(extraIdx.count)）").tag(1)
-                    }
-                    .pickerStyle(.segmented)
-                    .frame(maxWidth: 200)
+                    OrangeSegmentedControl(
+                        titles: ["正文 (\(mainIdx.count))", "番外 (\(extraIdx.count))"],
+                        selection: $tab
+                    )
+                    .frame(maxWidth: 190)
                     .onChange(of: tab) { _ in group = 0 }
                 }
 

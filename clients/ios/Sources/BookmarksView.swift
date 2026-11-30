@@ -12,12 +12,12 @@ struct BookmarkBooksView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 10) {
+            LazyVStack(spacing: 0) {
                 if loaded && items.isEmpty {
                     ErrorBanner(text: "还没有书签。在播放页点「书签」即可记录当前位置")
-                        .padding(.top, 40)
+                        .padding(.top, 48)
                 }
-                ForEach(items) { it in
+                ForEach(Array(items.enumerated()), id: \.element.id) { idx, it in
                     NavigationLink(value: BookmarkBooksRoute(bookId: it.bookId, title: it.bookTitle ?? "未命名")) {
                         HStack(spacing: 12) {
                             CoverView(url: APIClient.shared.coverURL(it.coverUrl, libraryId: it.libraryId, bookId: it.bookId, width: 200), corner: 10)
@@ -37,15 +37,19 @@ struct BookmarkBooksView: View {
                             Spacer()
                             Image(systemName: "chevron.right")
                                 .font(.caption2)
-                                .foregroundColor(.secondary)
+                                .foregroundColor(.secondary.opacity(0.6))
                         }
-                        .padding(12)
-                        .glassSurface(cornerRadius: 16)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
+                    if idx < items.count - 1 {
+                        HairlineDivider(leading: 84)
+                    }
                 }
             }
-            .padding(16)
+            .padding(.vertical, 8)
         }
         .background(PageBackdrop())
         .navigationTitle("我的书签")

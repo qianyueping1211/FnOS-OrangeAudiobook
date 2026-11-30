@@ -342,13 +342,9 @@ struct PlayerView: View {
         NavigationStack {
             VStack(spacing: 0) {
                 if !extraIdx.isEmpty {
-                    Picker("", selection: $activeTab) {
-                        Text("正文").tag(0)
-                        Text("番外").tag(1)
-                    }
-                    .pickerStyle(.segmented)
-                    .padding(.horizontal).padding(.top, 8)
-                    .onChange(of: activeTab) { _ in group = 0 }
+                    OrangeSegmentedControl(titles: ["正文", "番外"], selection: $activeTab)
+                        .padding(.horizontal).padding(.top, 8)
+                        .onChange(of: activeTab) { _ in group = 0 }
                 }
                 if groups.count > 1 {
                     ScrollView(.horizontal, showsIndicators: false) {
