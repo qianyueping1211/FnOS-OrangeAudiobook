@@ -29,10 +29,10 @@ struct OnlineBookItem: Decodable, Identifiable, Hashable {
     }
 }
 
-private struct BookSource: Decodable { let id: String; let name: String?; let bookSource: Bool? }
-private struct SourcesResponse: Decodable { let sources: [BookSource]? }
-private struct OnlineSearchResponse: Decodable { let items: [OnlineBookItem]? }
-private struct ImportResponse: Decodable { let bookId: String? }
+struct BookSource: Decodable { let id: String; let name: String?; let bookSource: Bool? }
+struct SourcesResponse: Decodable { let sources: [BookSource]? }
+struct OnlineSearchResponse: Decodable { let items: [OnlineBookItem]? }
+struct ImportResponse: Decodable { let bookId: String? }
 
 /// 搜索结果：和网页「搜索」页一致——按书名匹配，可按书库 / 标签筛选，开启「在线书籍」后同时检索在线书源。
 struct SearchResultsView: View {
@@ -228,5 +228,43 @@ struct SearchResultsView: View {
         } catch {
             onlineError = "打开这本书失败"
         }
+    }
+}
+
+
+/// 在线书源检索和导入（搜索页、书单管理共用）
+enum OnlineSearcher {
+    static func search(_ q: String) async -> (items: [OnlineBookItem], error: String) {
+        guard let src = await APIClient.shared.fetch(SourcesResponse.self, "/api/scraper/sources") else {
+            return ([], "检索在线书源失败")
+        }
+        let ids = (src.sources ?? []).filter { $0.bookSource == true }.map { $0.id }
+        if ids.isEmpty { return ([], "没有可用的在线书源") }
+        var all: [OnlineBookItem] = []
+        var seen = Set<String>()
+        var failed = false
+        for sid in ids {
+            do {
+                let r: OnlineSearchResponse = try await APIClient.shared.post(
+                    "/api/v1/scraper/search",
+                    body: ["source": sid, "query": q, "page": 1, "page_size": 20])
+                for var it in r.items ?? [] {
+                    guard (it.title ?? "").lowercased().contains(q.lowercased()) else { continue }
+                    it.sourceId = sid
+                    if seen.insert("\(sid):\(it.id)").inserted { all.append(it) }
+                }
+            } catch {
+                failed = true
+            }
+        }
+        return (all, all.isEmpty && failed ? "检索在线书源失败" : "")
+    }
+
+    /// 把在线书导入成本地条目，返回 book id
+    static func importBook(_ item: OnlineBookItem) async -> String? {
+        guard let sid = item.sourceId else { return nil }
+        let r: ImportResponse? = try? await APIClient.shared.post(
+            "/api/v1/scraper/books", body: ["source": sid, "book": ["id": item.id]])
+        return r?.bookId
     }
 }

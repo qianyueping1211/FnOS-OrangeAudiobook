@@ -195,15 +195,45 @@ struct LibraryInfo: Decodable, Identifiable, Hashable {
     var libraryType: String?
 }
 
+struct PlaylistItem: Decodable, Identifiable, Hashable {
+    var itemType: String
+    var itemId: String
+    var book: Book?
+    var series: Series?
+    var id: String { itemType + ":" + itemId }
+    var isSeries: Bool { itemType == "series" }
+    var title: String { isSeries ? (series?.displayTitle ?? "系列") : (book?.displayTitle ?? "未命名") }
+
+    enum CodingKeys: String, CodingKey { case itemType, itemId, book, series }
+    init(itemType: String, itemId: String, book: Book? = nil, series: Series? = nil) {
+        self.itemType = itemType; self.itemId = itemId; self.book = book; self.series = series
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        itemType = (try? c.decode(String.self, forKey: .itemType)) ?? "book"
+        itemId = try c.decode(String.self, forKey: .itemId)
+        book = try? c.decode(Book.self, forKey: .book)
+        series = try? c.decode(Series.self, forKey: .series)
+    }
+    var payload: [String: String] { ["item_type": itemType, "item_id": itemId] }
+}
+
 struct Playlist: Decodable, Identifiable, Hashable {
     let id: String
     var title: String
     var description: String?
     var bookIds: [String]?
     var books: [Book]?
+    var items: [PlaylistItem]?
     var bookCount: Int?
 
     var count: Int { bookCount ?? books?.count ?? bookIds?.count ?? 0 }
+
+    /// 书单条目（书和系列，保持顺序）；老接口没有 items 时用 books 兜底
+    var entries: [PlaylistItem] {
+        if let i = items, !i.isEmpty { return i }
+        return (books ?? []).map { PlaylistItem(itemType: "book", itemId: $0.id, book: $0) }
+    }
 }
 
 struct PlaylistRoute: Hashable {

@@ -92,6 +92,16 @@ struct PlaylistDetailView: View {
     @State private var showRename = false
     @State private var renameText = ""
     @State private var errorText: String?
+    @State private var showManage = false
+    @State private var showEdit = false
+    @State private var editDesc = ""
+    @State private var search = ""
+
+    private var shown: [PlaylistItem] {
+        let all = playlist?.entries ?? []
+        let q = search.trimmingCharacters(in: .whitespaces).lowercased()
+        return q.isEmpty ? all : all.filter { $0.title.lowercased().contains(q) }
+    }
 
     var body: some View {
         List {
@@ -99,9 +109,28 @@ struct PlaylistDetailView: View {
                 if let d = p.description, !d.isEmpty {
                     Section { Text(d).foregroundColor(.secondary) }
                 }
-                Section(header: Text("共 \(p.count) 本")) {
-                    ForEach(p.books ?? []) { b in
-                        NavigationLink(value: BookRoute(id: b.id)) { BookRow(book: b) }
+                Section(header: Text("共 \(p.entries.count) 项")) {
+                    if p.entries.isEmpty {
+                        VStack(spacing: 10) {
+                            Text("书单还是空的").foregroundColor(.secondary)
+                            Button("添加书籍") { showManage = true }.buttonStyle(.borderedProminent)
+                        }
+                        .frame(maxWidth: .infinity).padding(.vertical, 12)
+                    }
+                    ForEach(shown) { it in
+                        if it.isSeries {
+                            NavigationLink(value: SeriesRoute(id: it.itemId)) {
+                                HStack(spacing: 12) {
+                                    CoverView(url: it.series?.cover, corner: 8).frame(width: 56, height: 56)
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(it.title).lineLimit(2)
+                                        Text("系列").font(.caption).foregroundColor(.secondary)
+                                    }
+                                }
+                            }
+                        } else if let b = it.book {
+                            NavigationLink(value: BookRoute(id: b.id)) { BookRow(book: b) }
+                        }
                     }
                     .onDelete { offsets in remove(offsets) }
                 }
@@ -113,14 +142,41 @@ struct PlaylistDetailView: View {
         .listStyle(.insetGrouped)
         .navigationTitle(playlist?.title ?? "书单")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, prompt: "在书单中搜索")
+        .navigationDestination(for: SeriesRoute.self) { SeriesDetailView(seriesId: $0.id) }
+        .sheet(isPresented: $showManage) {
+            PlaylistManageSheet(playlistId: playlistId, initial: playlist?.entries ?? []) { updated in
+                playlist = updated
+                onChange()
+            }
+        }
+        .sheet(isPresented: $showEdit) {
+            NavigationStack {
+                Form {
+                    TextField("书单名称", text: $renameText)
+                    TextField("描述（可选）", text: $editDesc, axis: .vertical).lineLimit(2...5)
+                }
+                .navigationTitle("编辑书单")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .navigationBarLeading) { Button("取消") { showEdit = false } }
+                    ToolbarItem(placement: .navigationBarTrailing) { Button("保存") { saveInfo() } }
+                }
+            }
+            .presentationDetents([.medium])
+        }
         .toolbar {
             ToolbarItem(placement: .navigationBarTrailing) {
                 Menu {
+                    Button { showManage = true } label: {
+                        Label("管理内容 / 添加书籍", systemImage: "plus.circle")
+                    }
                     Button {
                         renameText = playlist?.title ?? ""
-                        showRename = true
+                        editDesc = playlist?.description ?? ""
+                        showEdit = true
                     } label: {
-                        Label("重命名", systemImage: "pencil")
+                        Label("编辑信息", systemImage: "pencil")
                     }
                     Button(role: .destructive) {
                         confirmDelete = true
@@ -151,13 +207,28 @@ struct PlaylistDetailView: View {
         .task { await load() }
     }
 
-    private func remove(_ offsets: IndexSet) {
-        guard let p = playlist else { return }
-        var ids = (p.books ?? []).map { $0.id }
-        ids.remove(atOffsets: offsets)
+    private func saveInfo() {
+        let t = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        showEdit = false
         Task {
             do {
-                try await APIClient.shared.raw("PUT", "/api/playlists/\(playlistId)", body: ["book_ids": ids])
+                try await APIClient.shared.raw("PUT", "/api/playlists/\(playlistId)", body: ["title": t, "description": editDesc])
+                await load()
+                onChange()
+            } catch {
+                errorText = error.localizedDescription
+            }
+        }
+    }
+
+    private func remove(_ offsets: IndexSet) {
+        guard let p = playlist else { return }
+        let removing = Set(offsets.map { shown[$0].id })
+        let keep = p.entries.filter { !removing.contains($0.id) }.map { $0.payload }
+        Task {
+            do {
+                try await APIClient.shared.raw("PUT", "/api/playlists/\(playlistId)", body: ["items": keep])
                 await load()
                 onChange()
             } catch {
@@ -263,14 +334,14 @@ struct AddToPlaylistSheet: View {
                 message = "读取书单失败"
                 return
             }
-            var ids = (full.books ?? []).map { $0.id }
-            if ids.contains(bookId) {
+            var items = full.entries.map { $0.payload }
+            if full.entries.contains(where: { $0.itemType == "book" && $0.itemId == bookId }) {
                 message = "「\(p.title)」里已经有这本书了"
                 return
             }
-            ids.append(bookId)
+            items.append(["item_type": "book", "item_id": bookId])
             do {
-                try await APIClient.shared.raw("PUT", "/api/playlists/\(p.id)", body: ["book_ids": ids])
+                try await APIClient.shared.raw("PUT", "/api/playlists/\(p.id)", body: ["items": items])
                 message = "已加入「\(p.title)」"
                 await load()
             } catch {
