@@ -1,7 +1,7 @@
 name: Build iOS IPA
 
 # iOS 客户端的打包流程，和 fnOS 安装包（native-publish.yml）互不影响：
-# 只在 clients/ios/ 目录变化时触发，发布的 Release 标签是 ios-build-N，且不会成为「最新版本」。
+# 只在 clients/ios/ 目录变化时触发，发布的 Release 标签为 ios-v<版本>-build-<流水号>，且不会成为「最新版本」。
 
 on:
   push:
@@ -71,7 +71,12 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "ios-build-${{ github.run_number }}" OrangeAudiobook.ipa \
-            --title "橙子听书 iOS build ${{ github.run_number }}" \
-            --notes "未签名 IPA，请使用 AltStore / SideStore / Sideloadly 等自行签名安装。" \
+          VERSION=$(grep -m1 'MARKETING_VERSION:' project.yml | sed -E 's/.*"(.*)".*/\1/')
+          TAG="ios-v${VERSION}-build-${{ github.run_number }}"
+          TITLE="橙子听书 iOS v${VERSION} (build ${{ github.run_number }})"
+          NOTES=$(awk -v ver="## [${VERSION}]" '$0 == ver {flag=1; next} /^## \[/ && flag {exit} flag' CHANGELOG.md)
+          BODY=$(printf "%s\n\n未签名 IPA，请使用 AltStore / SideStore / Sideloadly 等自行签名安装。" "$NOTES")
+          gh release create "$TAG" OrangeAudiobook.ipa \
+            --title "$TITLE" \
+            --notes "$BODY" \
             --latest=false
