@@ -6,7 +6,7 @@
 |---|---|---|---|
 | iOS | [`ios/`](ios/) | 可用 | Releases 中标签为 `ios-build-N` 的未签名 IPA |
 | Android | `android/` | 计划中 | 标签 `android-build-N` |
-| 鸿蒙 | `harmony/` | 计划中 | 标签 `harmony-build-N` |
+| 鸿蒙 | [`harmony/`](harmony/) | 可用 | HarmonyOS 5.0+ (API 12+)，包名 `com.fnos.orangeaudiobook` |
 
 ## 约定
 

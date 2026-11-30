@@ -1,0 +1,168 @@
+import { AuthStore } from '../core/AuthStore';
+import { DSColor } from '../core/DesignSystem';
+import { SettingsStore } from '../core/SettingsStore';
+import { MiniPlayerBar } from '../components/CommonViews';
+import { LoginView } from './LoginView';
+import { HomeView } from './HomeView';
+import { LibraryView } from './LibraryView';
+import { BookDetailView } from './BookDetailView';
+import { PlaylistsView, PlaylistDetailView } from './PlaylistsView';
+import { SearchResultsView } from './SearchResultsView';
+import { FavoritesListView, HistoryListView, MineView } from './MineView';
+import { PlayerView } from './PlayerView';
+
+@Entry
+@Component
+struct Index {
+  @StorageLink('auth_logged_in') isLoggedIn: boolean = false;
+  @StorageLink('pl_show_full') showFullPlayer: boolean = false;
+
+  @State private tabIndex: number = 0;
+  @State private detailBookId: string = '';
+  @State private detailPlaylistId: string = '';
+  @State private subPage: string = ''; // '', 'search', 'favorites', 'history'
+
+  aboutToAppear(): void {
+    if (this.isLoggedIn) {
+      AuthStore.getInstance().validate();
+      SettingsStore.getInstance().load();
+    }
+  }
+
+  onBackPress(): boolean {
+    if (this.showFullPlayer) {
+      this.showFullPlayer = false;
+      return true;
+    }
+    if (this.detailBookId.length > 0) {
+      this.detailBookId = '';
+      return true;
+    }
+    if (this.detailPlaylistId.length > 0) {
+      this.detailPlaylistId = '';
+      return true;
+    }
+    if (this.subPage.length > 0) {
+      this.subPage = '';
+      return true;
+    }
+    return false;
+  }
+
+  build() {
+    Stack() {
+      if (!this.isLoggedIn) {
+        LoginView()
+      } else {
+        Stack({ alignContent: Alignment.Bottom }) {
+          Column() {
+            // 主页面区（预留状态栏安全高度）
+            Stack() {
+              if (this.detailBookId.length > 0) {
+                BookDetailView({
+                  bookId: this.detailBookId,
+                  onBack: () => { this.detailBookId = ''; }
+                })
+              } else if (this.detailPlaylistId.length > 0) {
+                PlaylistDetailView({
+                  playlistId: this.detailPlaylistId,
+                  onBack: () => { this.detailPlaylistId = ''; },
+                  onOpenBook: (id: string) => { this.detailBookId = id; }
+                })
+              } else if (this.subPage === 'search') {
+                SearchResultsView({
+                  onBack: () => { this.subPage = ''; },
+                  onOpenBook: (id: string) => { this.detailBookId = id; }
+                })
+              } else if (this.subPage === 'favorites') {
+                FavoritesListView({
+                  onBack: () => { this.subPage = ''; },
+                  onOpenBook: (id: string) => { this.detailBookId = id; }
+                })
+              } else if (this.subPage === 'history') {
+                HistoryListView({
+                  onBack: () => { this.subPage = ''; },
+                  onOpenBook: (id: string) => { this.detailBookId = id; }
+                })
+              } else if (this.tabIndex === 0) {
+                HomeView({
+                  onOpenBook: (id: string) => { this.detailBookId = id; },
+                  onOpenPlaylist: (id: string) => { this.detailPlaylistId = id; },
+                  onSwitchTab: (idx: number) => { this.tabIndex = idx; },
+                  onOpenSubPage: (p: string) => { this.subPage = p; }
+                })
+              } else if (this.tabIndex === 1) {
+                LibraryView({
+                  onOpenBook: (id: string) => { this.detailBookId = id; },
+                  onOpenSearch: () => { this.subPage = 'search'; }
+                })
+              } else if (this.tabIndex === 2) {
+                PlaylistsView({
+                  onOpenPlaylist: (id: string) => { this.detailPlaylistId = id; }
+                })
+              } else {
+                MineView({
+                  onOpenSubPage: (p: string) => { this.subPage = p; }
+                })
+              }
+            }
+            .padding({ top: 36 })
+            .layoutWeight(1)
+            .width('100%')
+
+            // 底部 4 Tab 导航栏（仅在主层级显示）
+            if (this.detailBookId.length === 0 && this.detailPlaylistId.length === 0 && this.subPage.length === 0) {
+              Row() {
+                this.tabBtn(0, '⌂', '首页')
+                this.tabBtn(1, '▤', '书架')
+                this.tabBtn(2, '☰', '书单')
+                this.tabBtn(3, '⚙', '设置')
+              }
+              .width('100%')
+              .height(62)
+              .padding({ bottom: 10 })
+              .backgroundColor('#F0121318')
+              .border({ width: { top: 0.5 }, color: DSColor.DIVIDER })
+            }
+          }
+          .width('100%')
+          .height('100%')
+
+          // 悬浮迷你播放条
+          Column() {
+            MiniPlayerBar()
+          }
+          .padding({ left: 12, right: 12 })
+          .margin({ bottom: (this.detailBookId.length === 0 && this.detailPlaylistId.length === 0 && this.subPage.length === 0) ? 70 : 18 })
+        }
+        .width('100%')
+        .height('100%')
+
+        // 全屏沉浸播放页
+        if (this.showFullPlayer) {
+          PlayerView()
+            .transition(TransitionEffect.move(TransitionEdge.BOTTOM).animation({ duration: 280, curve: Curve.EaseOut }))
+        }
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .backgroundColor(DSColor.CANVAS)
+  }
+
+  @Builder
+  tabBtn(idx: number, icon: string, title: string) {
+    Column({ space: 2 }) {
+      Text(icon)
+        .fontSize(20)
+        .fontColor(this.tabIndex === idx ? DSColor.ACCENT : DSColor.TEXT_SECONDARY)
+      Text(title)
+        .fontSize(10)
+        .fontWeight(this.tabIndex === idx ? FontWeight.Bold : FontWeight.Normal)
+        .fontColor(this.tabIndex === idx ? DSColor.ACCENT : DSColor.TEXT_SECONDARY)
+    }
+    .layoutWeight(1)
+    .justifyContent(FlexAlign.Center)
+    .onClick(() => { this.tabIndex = idx; })
+  }
+}

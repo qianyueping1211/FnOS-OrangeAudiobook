@@ -1,0 +1,17 @@
+.hvigor/
+.idea/
+.cxx/
+node_modules/
+oh_modules/
+build/
+entry/build/
+local.properties
+*.hap
+*.app
+*.hsp
+*.p12
+*.cer
+*.p7b
+*.csr
+agconnect-services.json
+.DS_Store
