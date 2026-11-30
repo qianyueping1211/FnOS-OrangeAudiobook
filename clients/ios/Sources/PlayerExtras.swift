@@ -68,50 +68,74 @@ struct VinylCover: View {
 struct SleepSheet: View {
     @ObservedObject private var player = PlayerManager.shared
     @Environment(\.dismiss) private var dismiss
-    @State private var customMinutes = 20
-    @State private var customEpisodes = 4
+    @State private var customMinutes = "20"
+    @State private var customEpisodes = "4"
+    @State private var byEpisodes = false
+
+    private var active: Bool { player.sleepEnd != nil || player.sleepAtChapterEnd || player.sleepEpisodes > 0 }
 
     var body: some View {
-        NavigationStack {
-            List {
-                if player.sleepEnd != nil || player.sleepAtChapterEnd || player.sleepEpisodes > 0 {
-                    Section {
-                        Button(role: .destructive) {
-                            player.cancelSleep()
-                            dismiss()
-                        } label: {
-                            Label("取消定时", systemImage: "xmark.circle")
-                        }
-                    }
+        VStack(spacing: 16) {
+            HStack {
+                Text("定时关闭").font(.headline)
+                Spacer()
+                if active {
+                    Button("取消定时", role: .destructive) { player.cancelSleep(); dismiss() }
+                        .font(.subheadline)
                 }
-                Section(header: Text("按时间")) {
-                    ForEach([15, 30, 45, 60], id: \.self) { m in
-                        Button("\(m) 分钟后") { player.setSleep(minutes: m); dismiss() }
-                    }
-                    Stepper(value: $customMinutes, in: 1...600, step: 5) {
-                        Text("自定义 \(customMinutes) 分钟")
-                    }
-                    Button("按 \(customMinutes) 分钟定时") { player.setSleep(minutes: customMinutes); dismiss() }
-                }
-                Section(header: Text("按集数")) {
+                Button("完成") { dismiss() }.font(.subheadline.weight(.semibold))
+            }
+            .padding(.top, 18)
+
+            Picker("", selection: $byEpisodes) {
+                Text("按时间").tag(false)
+                Text("按集数").tag(true)
+            }
+            .pickerStyle(.segmented)
+
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                if byEpisodes {
                     ForEach([1, 2, 3, 4], id: \.self) { n in
-                        Button(n == 1 ? "播完当前这一集" : "播完 \(n) 集") { player.setSleep(episodes: n); dismiss() }
+                        preset(n == 1 ? "播完当前这一集" : "播完 \(n) 集") { player.setSleep(episodes: n); dismiss() }
                     }
-                    Stepper(value: $customEpisodes, in: 1...200) {
-                        Text("自定义 \(customEpisodes) 集")
+                } else {
+                    ForEach([15, 30, 45, 60], id: \.self) { m in
+                        preset("\(m) 分钟后") { player.setSleep(minutes: m); dismiss() }
                     }
-                    Button("按 \(customEpisodes) 集定时") { player.setSleep(episodes: customEpisodes); dismiss() }
                 }
             }
-            .navigationTitle("定时关闭")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button("完成") { dismiss() }
+
+            HStack(spacing: 10) {
+                TextField(byEpisodes ? "自定义集数" : "自定义分钟", text: byEpisodes ? $customEpisodes : $customMinutes)
+                    .keyboardType(.numberPad)
+                    .padding(.horizontal, 12).padding(.vertical, 12)
+                    .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                Button {
+                    if byEpisodes, let n = Int(customEpisodes), n > 0 { player.setSleep(episodes: n); dismiss() }
+                    if !byEpisodes, let n = Int(customMinutes), n > 0 { player.setSleep(minutes: n); dismiss() }
+                } label: {
+                    Text("开始").font(.headline).foregroundColor(.white)
+                        .padding(.horizontal, 22).padding(.vertical, 12)
+                        .background(Color.orange, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
             }
+            Spacer(minLength: 0)
         }
-        .presentationDetents([.medium, .large])
+        .padding(.horizontal, 20)
+    }
+
+    private func preset(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button {
+            Haptic.tap()
+            action()
+        } label: {
+            Text(title)
+                .font(.body.weight(.medium))
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 18)
+                .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 }
 

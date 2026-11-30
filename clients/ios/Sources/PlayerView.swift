@@ -26,7 +26,7 @@ struct PlayerView: View {
                 .frame(width: 40, height: 5)
                 .padding(.top, 8)
 
-            Spacer(minLength: 0)
+            Spacer().frame(height: 8)
 
             if let book = player.book {
                 if visual == "vinyl" {
@@ -53,6 +53,8 @@ struct PlayerView: View {
                 }
                 .padding(.horizontal, 24)
             }
+
+            Spacer(minLength: 0)
 
             if let e = player.errorText {
                 Text(e).font(.footnote).foregroundColor(.red)
@@ -136,7 +138,7 @@ struct PlayerView: View {
             .padding(.bottom, 12)
         }
         .sheet(isPresented: $showChapters) { chapterSheet }
-        .sheet(isPresented: $showSleep) { SleepSheet().presentationDetents([.medium, .large]) }
+        .sheet(isPresented: $showSleep) { SleepSheet().presentationDetents([.height(520)]) }
         .sheet(isPresented: $showBookmarks) {
             if let id = player.book?.id { BookmarkManagerSheet(bookId: id).presentationDetents([.medium, .large]) }
         }
