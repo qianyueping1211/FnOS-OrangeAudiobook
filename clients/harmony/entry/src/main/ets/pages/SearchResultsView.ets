@@ -20,6 +20,22 @@ interface ImportResp {
   book_id?: string;
 }
 
+interface OnlineSearchReq {
+  source: string;
+  query: string;
+  page: number;
+  page_size: number;
+}
+
+interface ImportBookIdObj {
+  id: string;
+}
+
+interface ImportBookReq {
+  source: string;
+  book: ImportBookIdObj;
+}
+
 @Component
 export struct SearchResultsView {
   onBack: () => void = () => {};
@@ -64,12 +80,13 @@ export struct SearchResultsView {
       const found: OnlineBookItem[] = [];
       for (let i = 0; i < ids.length; i++) {
         try {
-          const r = await api.post<OnlineSearchResp>('/api/v1/scraper/search', {
-            'source': ids[i],
-            'query': q,
-            'page': 1,
-            'page_size': 20
-          });
+          const searchReq: OnlineSearchReq = {
+            source: ids[i],
+            query: q,
+            page: 1,
+            page_size: 20
+          };
+          const r = await api.post<OnlineSearchResp>('/api/v1/scraper/search', searchReq);
           const items = r.items ?? [];
           for (let j = 0; j < items.length; j++) {
             const it = items[j];
@@ -91,10 +108,12 @@ export struct SearchResultsView {
       return;
     }
     try {
-      const r = await APIClient.getInstance().post<ImportResp>('/api/v1/scraper/books', {
-        'source': item.source_id,
-        'book': { 'id': item.id }
-      });
+      const bookObj: ImportBookIdObj = { id: item.id };
+      const req: ImportBookReq = {
+        source: item.source_id,
+        book: bookObj
+      };
+      const r = await APIClient.getInstance().post<ImportResp>('/api/v1/scraper/books', req);
       if (r.book_id) {
         this.onOpenBook(r.book_id);
       }

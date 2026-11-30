@@ -4,6 +4,11 @@ import { DSColor, DSPrimaryButton, DSRadius, DSSpace, DSTextField, HairlineDivid
 import { BookRow, PlaylistCollageCover } from '../components/CommonViews';
 import { Playlist, PlaylistItem, playlistCount, playlistEntries } from '../model/Models';
 
+interface CreatePlaylistBody {
+  title: string;
+  book_ids: string[];
+}
+
 @Component
 export struct PlaylistsView {
   onOpenPlaylist: (playlistId: string) => void = () => {};
@@ -31,10 +36,11 @@ export struct PlaylistsView {
       return;
     }
     try {
-      await APIClient.getInstance().raw(http.RequestMethod.POST, '/api/playlists', undefined, {
-        'title': t,
-        'book_ids': []
-      });
+      const payload: CreatePlaylistBody = {
+        title: t,
+        book_ids: []
+      };
+      await APIClient.getInstance().raw(http.RequestMethod.POST, '/api/playlists', undefined, payload);
       this.newTitle = '';
       this.showCreate = false;
       await this.load();

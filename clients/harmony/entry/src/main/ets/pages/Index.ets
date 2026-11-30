@@ -17,7 +17,7 @@ struct Index {
   @StorageLink('auth_logged_in') isLoggedIn: boolean = false;
   @StorageLink('pl_show_full') showFullPlayer: boolean = false;
 
-  @State private tabIndex: number = 0;
+  @State private currentTab: number = 0;
   @State private detailBookId: string = '';
   @State private detailPlaylistId: string = '';
   @State private subPage: string = ''; // '', 'search', 'favorites', 'history'
@@ -84,19 +84,19 @@ struct Index {
                   onBack: () => { this.subPage = ''; },
                   onOpenBook: (id: string) => { this.detailBookId = id; }
                 })
-              } else if (this.tabIndex === 0) {
+              } else if (this.currentTab === 0) {
                 HomeView({
                   onOpenBook: (id: string) => { this.detailBookId = id; },
                   onOpenPlaylist: (id: string) => { this.detailPlaylistId = id; },
-                  onSwitchTab: (idx: number) => { this.tabIndex = idx; },
+                  onSwitchTab: (idx: number) => { this.currentTab = idx; },
                   onOpenSubPage: (p: string) => { this.subPage = p; }
                 })
-              } else if (this.tabIndex === 1) {
+              } else if (this.currentTab === 1) {
                 LibraryView({
                   onOpenBook: (id: string) => { this.detailBookId = id; },
                   onOpenSearch: () => { this.subPage = 'search'; }
                 })
-              } else if (this.tabIndex === 2) {
+              } else if (this.currentTab === 2) {
                 PlaylistsView({
                   onOpenPlaylist: (id: string) => { this.detailPlaylistId = id; }
                 })
@@ -155,14 +155,14 @@ struct Index {
     Column({ space: 2 }) {
       Text(icon)
         .fontSize(20)
-        .fontColor(this.tabIndex === idx ? DSColor.ACCENT : DSColor.TEXT_SECONDARY)
+        .fontColor(this.currentTab === idx ? DSColor.ACCENT : DSColor.TEXT_SECONDARY)
       Text(title)
         .fontSize(10)
-        .fontWeight(this.tabIndex === idx ? FontWeight.Bold : FontWeight.Normal)
-        .fontColor(this.tabIndex === idx ? DSColor.ACCENT : DSColor.TEXT_SECONDARY)
+        .fontWeight(this.currentTab === idx ? FontWeight.Bold : FontWeight.Normal)
+        .fontColor(this.currentTab === idx ? DSColor.ACCENT : DSColor.TEXT_SECONDARY)
     }
     .layoutWeight(1)
     .justifyContent(FlexAlign.Center)
-    .onClick(() => { this.tabIndex = idx; })
+    .onClick(() => { this.currentTab = idx; })
   }
 }
