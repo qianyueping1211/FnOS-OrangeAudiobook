@@ -60,7 +60,7 @@ jobs:
                   certpath: signDir + "/release.cer",
                   storePassword: process.env.OHOS_STORE_PASS,
                   keyAlias: process.env.OHOS_KEY_ALIAS,
-                  keyPwd: process.env.OHOS_KEY_PASS,
+                  keyPassword: process.env.OHOS_KEY_PASS,
                   profile: signDir + "/release.p7b",
                   signAlg: "SHA256withECDSA",
                   storeFile: signDir + "/orange.p12"
