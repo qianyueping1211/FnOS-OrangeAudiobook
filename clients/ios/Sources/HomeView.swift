@@ -18,8 +18,6 @@ struct HomeView: View {
     @State private var playlistCount: Int?
     @State private var failed = false
     @State private var query = ""
-    @State private var results: [Book] = []
-    @State private var searchBusy = false
     @State private var starting = false
 
     private var searching: Bool {
@@ -29,20 +27,7 @@ struct HomeView: View {
     var body: some View {
         ScrollView {
             if searching {
-                LazyVStack(alignment: .leading, spacing: 12) {
-                    if searchBusy && results.isEmpty {
-                        HStack { Spacer(); ProgressView(); Spacer() }.padding(.top, 24)
-                    } else if results.isEmpty {
-                        ErrorBanner(text: "没有找到相关书籍")
-                    }
-                    ForEach(results) { b in
-                        NavigationLink(value: BookRoute(id: b.id)) {
-                            BookRow(book: b).padding(.horizontal, 16)
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .padding(.vertical, 8)
+                SearchResultsView(query: query.trimmingCharacters(in: .whitespaces))
             } else {
                 VStack(alignment: .leading, spacing: 24) {
                     if failed && latest.isEmpty && shelfCount == nil {
@@ -92,7 +77,6 @@ struct HomeView: View {
         .safeAreaInset(edge: .bottom) { MiniPlayerBar() }
         .refreshable { await load() }
         .task { await load() }
-        .task(id: query) { await search() }
     }
 
     // MARK: - 组件
@@ -211,22 +195,6 @@ struct HomeView: View {
             _ = await PlayLauncher.play(bookId: item.bookId, chapterId: item.chapterId, position: item.position)
             starting = false
         }
-    }
-
-    private func search() async {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else {
-            results = []
-            return
-        }
-        searchBusy = true
-        try? await Task.sleep(nanoseconds: 300_000_000)
-        if Task.isCancelled { return }
-        if let p = await APIClient.shared.fetch(PageResponse<Book>.self, "/api/books/page", query: ["search": q, "page_size": "40"]) {
-            if Task.isCancelled { return }
-            results = p.items
-        }
-        searchBusy = false
     }
 
     private func load() async {

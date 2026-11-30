@@ -27,9 +27,10 @@ struct Book: Decodable, Identifiable, Hashable {
     var isFavorite: Bool?
     var createdAt: String?
     var progressPercent: Double?
+    var tags: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, libraryId, title, author, narrator, coverUrl, description, libraryType, isFavorite, createdAt, progressPercent
+        case id, libraryId, title, author, narrator, coverUrl, description, libraryType, isFavorite, createdAt, progressPercent, tags
     }
 
     init(from decoder: Decoder) throws {
@@ -44,6 +45,7 @@ struct Book: Decodable, Identifiable, Hashable {
         libraryType = try? c.decode(String.self, forKey: .libraryType)
         createdAt = try? c.decode(String.self, forKey: .createdAt)
         progressPercent = try? c.decode(Double.self, forKey: .progressPercent)
+        tags = try? c.decode(String.self, forKey: .tags)
         if let b = try? c.decode(Bool.self, forKey: .isFavorite) {
             isFavorite = b
         } else if let i = try? c.decode(Int.self, forKey: .isFavorite) {

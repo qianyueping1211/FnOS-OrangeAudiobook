@@ -12,6 +12,8 @@ struct BookDetailView: View {
     @State private var expanded = false
     @State private var showAddList = false
     @State private var bookmarks: [BookmarkItem] = []
+    @State private var tab = 0          // 0 正文 / 1 番外
+    @State private var ascending = true
 
     private var isCurrent: Bool { player.book?.id == bookId }
 
@@ -45,12 +47,12 @@ struct BookDetailView: View {
                         }
                     }
                 }
-                Section(header: Text("章节（\(chapters.count)）")) {
-                    ForEach(Array(chapters.enumerated()), id: \.element.id) { i, ch in
+                Section(header: chapterHeader) {
+                    ForEach(visibleIndices, id: \.self) { i in
                         Button {
                             play(book: book, index: i, position: 0)
                         } label: {
-                            chapterRow(ch, i)
+                            chapterRow(chapters[i], i)
                         }
                         .buttonStyle(.plain)
                     }
@@ -97,11 +99,26 @@ struct BookDetailView: View {
             Text(book.displayTitle)
                 .font(.title2.bold())
                 .multilineTextAlignment(.center)
-            if let a = book.author, !a.isEmpty {
-                Text(a).font(.subheadline).foregroundColor(.orange)
+            HStack(spacing: 14) {
+                Label(book.author?.isEmpty == false ? book.author! : "未知作者", systemImage: "person")
+                Label(book.narrator?.isEmpty == false ? book.narrator! : "未知演播", systemImage: "mic")
+                Label("\(chapters.count) 章", systemImage: "music.note.list")
             }
-            if let n = book.narrator, !n.isEmpty {
-                Text("演播：\(n)").font(.footnote).foregroundColor(.secondary)
+            .font(.footnote)
+            .foregroundColor(.secondary)
+            .lineLimit(1)
+            if let tags = book.tags, !tags.isEmpty {
+                let list = tags.split(whereSeparator: { $0 == "," || $0 == "，" }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(list, id: \.self) { t in
+                            Text(t).font(.caption)
+                                .padding(.horizontal, 8).padding(.vertical, 3)
+                                .background(Color.orange.opacity(0.12), in: Capsule())
+                                .foregroundColor(.orange)
+                        }
+                    }
+                }
             }
             Button {
                 mainAction(book)
@@ -131,9 +148,46 @@ struct BookDetailView: View {
         }
     }
 
+    private var extraIdx: [Int] { chapters.indices.filter { chapters[$0].isExtra == 1 } }
+    private var mainIdx: [Int] { chapters.indices.filter { chapters[$0].isExtra != 1 } }
+    private var visibleIndices: [Int] {
+        let base = (tab == 1 && !extraIdx.isEmpty) ? extraIdx : mainIdx
+        return ascending ? base : base.reversed()
+    }
+
+    private var chapterHeader: some View {
+        HStack {
+            if extraIdx.isEmpty {
+                Text("章节列表（\(chapters.count)）")
+            } else {
+                Picker("", selection: $tab) {
+                    Text("正文（\(mainIdx.count)）").tag(0)
+                    Text("番外（\(extraIdx.count)）").tag(1)
+                }
+                .pickerStyle(.segmented)
+            }
+            Spacer(minLength: 8)
+            Button {
+                ascending.toggle()
+            } label: {
+                Image(systemName: ascending ? "arrow.down" : "arrow.up")
+            }
+            .textCase(nil)
+        }
+    }
+
+    private var resumeIndex: Int? {
+        if let cid = progress?.chapterId, let i = chapters.firstIndex(where: { $0.id == cid }) { return i }
+        return chapters.firstIndex(where: { ($0.progressPosition ?? 0) > 0 })
+    }
+
     private var mainButtonTitle: String {
-        if isCurrent { return player.isPlaying ? "暂停" : "继续播放" }
-        return progress?.chapterId != nil ? "继续播放" : "开始播放"
+        if isCurrent {
+            let t = player.chapters.indices.contains(player.index) ? player.chapters[player.index].displayTitle(player.index + 1) : ""
+            return player.isPlaying ? "正在播放：\(t)" : "继续播放：\(t)"
+        }
+        if let i = resumeIndex { return "继续播放：" + chapters[i].displayTitle(i + 1) }
+        return "立即播放"
     }
 
     @ViewBuilder
