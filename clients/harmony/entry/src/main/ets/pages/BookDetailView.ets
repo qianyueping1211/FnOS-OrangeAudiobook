@@ -10,6 +10,7 @@ import {
   DSSecondaryButton,
   DSSpace,
   DSTag,
+  DSTextField,
   HairlineDivider,
   OrangeSegmentedControl
 } from '../core/DesignSystem';
@@ -28,6 +29,19 @@ import {
   creditDedup,
   formatTime
 } from '../model/Models';
+
+interface UpdateBookBody {
+  title: string;
+  author: string;
+  narrator: string;
+  genre: string;
+  tags: string;
+  description: string;
+  skip_intro: number;
+  skip_outro: number;
+  manual_corrected: boolean;
+  year?: number;
+}
 
 @Component
 export struct BookDetailView {
@@ -49,6 +63,18 @@ export struct BookDetailView {
   @State private ascending: boolean = true;
   @State private isFav: boolean = false;
   @State private showAddPlaylist: boolean = false;
+  @State private showEditBook: boolean = false;
+  @State private editTitle: string = '';
+  @State private editAuthor: string = '';
+  @State private editNarrator: string = '';
+  @State private editYear: string = '';
+  @State private editGenre: string = '';
+  @State private editTags: string = '';
+  @State private editSkipIntro: string = '0';
+  @State private editSkipOutro: string = '0';
+  @State private editDesc: string = '';
+  @State private savingBook: boolean = false;
+  @State private editError: string = '';
 
   private readonly groupSize: number = 50;
   private scroller: Scroller = new Scroller();
@@ -159,6 +185,61 @@ export struct BookDetailView {
     }
   }
 
+  private openEditBook(): void {
+    if (!this.book) {
+      return;
+    }
+    this.editTitle = this.book.title ?? '';
+    this.editAuthor = this.book.author ?? '';
+    this.editNarrator = this.book.narrator ?? '';
+    this.editYear = this.book.year ? `${this.book.year}` : '';
+    this.editGenre = this.book.genre ?? '';
+    this.editTags = this.book.tags ?? '';
+    this.editSkipIntro = `${this.book.skip_intro ?? 0}`;
+    this.editSkipOutro = `${this.book.skip_outro ?? 0}`;
+    this.editDesc = this.book.description ?? '';
+    this.editError = '';
+    this.showEditBook = true;
+  }
+
+  private async saveEditBook(): Promise<void> {
+    if (!this.book) {
+      return;
+    }
+    const t = this.editTitle.trim();
+    if (t.length === 0) {
+      return;
+    }
+    this.savingBook = true;
+    this.editError = '';
+    const y = parseInt(this.editYear.trim());
+    const si = parseInt(this.editSkipIntro.trim());
+    const so = parseInt(this.editSkipOutro.trim());
+    const body: UpdateBookBody = {
+      title: t,
+      author: this.editAuthor.trim(),
+      narrator: this.editNarrator.trim(),
+      genre: this.editGenre.trim(),
+      tags: this.editTags.trim(),
+      description: this.editDesc.trim(),
+      skip_intro: isNaN(si) ? 0 : Math.max(0, si),
+      skip_outro: isNaN(so) ? 0 : Math.max(0, so),
+      manual_corrected: true
+    };
+    if (!isNaN(y) && y > 0) {
+      body.year = y;
+    }
+    try {
+      await APIClient.getInstance().raw(http.RequestMethod.PUT, `/api/books/${this.book.id}`, undefined, body);
+      this.showEditBook = false;
+      await this.load();
+    } catch (e) {
+      this.editError = e instanceof Error ? e.message : '保存失败';
+    } finally {
+      this.savingBook = false;
+    }
+  }
+
   build() {
     Stack({ alignContent: Alignment.Bottom }) {
       // 1:1 对齐 iOS AmbientGlowBackdrop 沉浸式封面模糊光晕
@@ -179,6 +260,16 @@ export struct BookDetailView {
           Blank()
 
           Row({ space: 10 }) {
+            Row() {
+              DSIcon({ icon: $r('app.media.ic_edit'), iconSize: 17, tint: DSColor.TEXT_PRIMARY })
+            }
+            .width(36)
+            .height(36)
+            .justifyContent(FlexAlign.Center)
+            .backgroundColor('#1EFFFFFF')
+            .borderRadius(18)
+            .onClick(() => this.openEditBook())
+
             Row() {
               DSIcon({ icon: $r('app.media.ic_plus'), iconSize: 18, tint: DSColor.TEXT_PRIMARY })
             }
@@ -467,6 +558,129 @@ export struct BookDetailView {
           bookId: this.book.id,
           onClose: () => { this.showAddPlaylist = false; }
         })
+      }
+
+      if (this.showEditBook && this.book) {
+        Column() {
+          Column()
+            .width('100%')
+            .height(80)
+            .backgroundColor('#80000000')
+            .onClick(() => { this.showEditBook = false; })
+
+          Column({ space: 12 }) {
+            Row() {
+              Text('取消')
+                .fontSize(15)
+                .fontColor(DSColor.TEXT_SECONDARY)
+                .onClick(() => { this.showEditBook = false; })
+              Text('编辑书籍')
+                .fontSize(16)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(DSColor.TEXT_PRIMARY)
+                .layoutWeight(1)
+                .textAlign(TextAlign.Center)
+              Text('保存')
+                .fontSize(15)
+                .fontWeight(FontWeight.Bold)
+                .fontColor(DSColor.ACCENT)
+                .onClick(() => { this.saveEditBook(); })
+            }
+            .width('100%')
+
+            Scroll() {
+              Column({ space: 12 }) {
+                Column({ space: 6 }) {
+                  Text('书名').fontSize(12).fontColor(DSColor.TEXT_SECONDARY)
+                  DSTextField({ placeholder: '书籍标题', text: $editTitle })
+                }.alignItems(HorizontalAlign.Start).width('100%')
+
+                Column({ space: 6 }) {
+                  Text('作者').fontSize(12).fontColor(DSColor.TEXT_SECONDARY)
+                  DSTextField({ placeholder: '作者', text: $editAuthor })
+                }.alignItems(HorizontalAlign.Start).width('100%')
+
+                Column({ space: 6 }) {
+                  Text('演播者').fontSize(12).fontColor(DSColor.TEXT_SECONDARY)
+                  DSTextField({ placeholder: '演播者', text: $editNarrator })
+                }.alignItems(HorizontalAlign.Start).width('100%')
+
+                Row({ space: 10 }) {
+                  Column({ space: 6 }) {
+                    Text('年份').fontSize(12).fontColor(DSColor.TEXT_SECONDARY)
+                    DSTextField({ placeholder: '如 2024', text: $editYear, isNumber: true })
+                  }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+
+                  Column({ space: 6 }) {
+                    Text('分类').fontSize(12).fontColor(DSColor.TEXT_SECONDARY)
+                    DSTextField({ placeholder: '如 小说', text: $editGenre })
+                  }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+                }.width('100%')
+
+                Column({ space: 6 }) {
+                  Text('标签（逗号分隔）').fontSize(12).fontColor(DSColor.TEXT_SECONDARY)
+                  DSTextField({ placeholder: '如 悬疑, 推理', text: $editTags })
+                }.alignItems(HorizontalAlign.Start).width('100%')
+
+                Row({ space: 10 }) {
+                  Column({ space: 6 }) {
+                    Text('跳过片头（秒）').fontSize(12).fontColor(DSColor.TEXT_SECONDARY)
+                    DSTextField({ placeholder: '0', text: $editSkipIntro, isNumber: true })
+                  }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+
+                  Column({ space: 6 }) {
+                    Text('跳过片尾（秒）').fontSize(12).fontColor(DSColor.TEXT_SECONDARY)
+                    DSTextField({ placeholder: '0', text: $editSkipOutro, isNumber: true })
+                  }.alignItems(HorizontalAlign.Start).layoutWeight(1)
+                }.width('100%')
+
+                Column({ space: 6 }) {
+                  Text('简介').fontSize(12).fontColor(DSColor.TEXT_SECONDARY)
+                  TextArea({ text: this.editDesc, placeholder: '书籍简介（可选）' })
+                    .placeholderColor(DSColor.TEXT_SECONDARY)
+                    .fontColor(DSColor.TEXT_PRIMARY)
+                    .fontSize(14)
+                    .width('100%')
+                    .height(96)
+                    .padding(12)
+                    .backgroundColor(DSColor.SURFACE)
+                    .borderRadius(DSRadius.INPUT)
+                    .border({ width: 0.75, color: DSColor.STROKE })
+                    .onChange((v: string) => { this.editDesc = v; })
+                }.alignItems(HorizontalAlign.Start).width('100%')
+
+                if (this.editError.length > 0) {
+                  Text(this.editError)
+                    .fontSize(12)
+                    .fontColor(DSColor.DANGER)
+                    .width('100%')
+                    .padding(10)
+                    .backgroundColor('#1FFF453A')
+                    .borderRadius(DSRadius.INPUT)
+                }
+
+                DSPrimaryButton({
+                  title: this.savingBook ? '保存中…' : '保存修改',
+                  loading: this.savingBook,
+                  isDisabled: this.editTitle.trim().length === 0,
+                  onTap: () => { this.saveEditBook(); }
+                })
+                  .margin({ top: 4 })
+              }
+              .padding({ bottom: 28 })
+            }
+            .scrollBar(BarState.Off)
+            .layoutWeight(1)
+          }
+          .layoutWeight(1)
+          .width('100%')
+          .padding({ left: DSSpace.PAGE, right: DSSpace.PAGE, top: 18, bottom: 20 })
+          .backgroundColor('#16181F')
+          .borderRadius({ topLeft: 24, topRight: 24 })
+          .border({ width: { top: 0.75 }, color: '#22FFFFFF' })
+        }
+        .width('100%')
+        .height('100%')
       }
     }
     .width('100%')

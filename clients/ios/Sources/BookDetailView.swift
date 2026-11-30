@@ -12,6 +12,7 @@ struct BookDetailView: View {
     @State private var failed = false
     @State private var expanded = false
     @State private var showAddList = false
+    @State private var showEditBook = false
     @State private var bookmarks: [BookmarkItem] = []
     @State private var tab = 0          // 0 正文 / 1 番外
     @State private var group = 0
@@ -70,6 +71,11 @@ struct BookDetailView: View {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     HStack(spacing: 14) {
                         Button {
+                            showEditBook = true
+                        } label: {
+                            Image(systemName: "pencil")
+                        }
+                        Button {
                             showAddList = true
                         } label: {
                             Image(systemName: "text.badge.plus")
@@ -86,6 +92,13 @@ struct BookDetailView: View {
         }
         .safeAreaInset(edge: .bottom) { MiniPlayerBar() }
         .sheet(isPresented: $showAddList) { AddToPlaylistSheet(bookId: bookId) }
+        .sheet(isPresented: $showEditBook) {
+            if let b = book {
+                EditBookSheet(book: b) {
+                    Task { await load() }
+                }
+            }
+        }
         .task { await load() }
     }
 
@@ -406,6 +419,158 @@ struct BookDetailView: View {
         // 自动切到当前进度所在分组
         if let target = targetChapterIndex, let gi = groups.firstIndex(where: { $0.contains(target) }) {
             group = gi
+        }
+    }
+}
+
+/// 方案 B 现代编辑书籍元数据弹窗（对齐飞牛网页端 PUT /api/books/:id）
+struct EditBookSheet: View {
+    let book: Book
+    var onSaved: () -> Void
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var title: String
+    @State private var author: String
+    @State private var narrator: String
+    @State private var yearText: String
+    @State private var genre: String
+    @State private var tags: String
+    @State private var skipIntroText: String
+    @State private var skipOutroText: String
+    @State private var description: String
+    @State private var saving = false
+    @State private var errorText: String?
+
+    init(book: Book, onSaved: @escaping () -> Void) {
+        self.book = book
+        self.onSaved = onSaved
+        _title = State(initialValue: book.title ?? "")
+        _author = State(initialValue: book.author ?? "")
+        _narrator = State(initialValue: book.narrator ?? "")
+        _yearText = State(initialValue: book.year.map(String.init) ?? "")
+        _genre = State(initialValue: book.genre ?? "")
+        _tags = State(initialValue: book.tags ?? "")
+        _skipIntroText = State(initialValue: book.skipIntro.map(String.init) ?? "0")
+        _skipOutroText = State(initialValue: book.skipOutro.map(String.init) ?? "0")
+        _description = State(initialValue: book.description ?? "")
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    fieldGroup("书名") {
+                        DSTextField(placeholder: "书籍标题", text: $title, icon: "book")
+                    }
+                    fieldGroup("作者") {
+                        DSTextField(placeholder: "作者", text: $author, icon: "person")
+                    }
+                    fieldGroup("演播者") {
+                        DSTextField(placeholder: "演播者", text: $narrator, icon: "mic")
+                    }
+                    HStack(spacing: 12) {
+                        fieldGroup("年份") {
+                            DSTextField(placeholder: "如 2024", text: $yearText, keyboard: .numberPad)
+                        }
+                        fieldGroup("分类") {
+                            DSTextField(placeholder: "如 小说", text: $genre)
+                        }
+                    }
+                    fieldGroup("标签（逗号分隔）") {
+                        DSTextField(placeholder: "如 悬疑, 推理", text: $tags, icon: "tag")
+                    }
+                    HStack(spacing: 12) {
+                        fieldGroup("跳过片头（秒）") {
+                            DSTextField(placeholder: "0", text: $skipIntroText, keyboard: .numberPad)
+                        }
+                        fieldGroup("跳过片尾（秒）") {
+                            DSTextField(placeholder: "0", text: $skipOutroText, keyboard: .numberPad)
+                        }
+                    }
+                    fieldGroup("简介") {
+                        TextField("书籍简介（可选）", text: $description, axis: .vertical)
+                            .lineLimit(3...6)
+                            .font(.subheadline)
+                            .padding(12)
+                            .background(Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: DS.Radius.input, style: .continuous))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: DS.Radius.input, style: .continuous)
+                                    .stroke(Color.white.opacity(0.10), lineWidth: 1)
+                            )
+                    }
+
+                    if let e = errorText {
+                        Text(e)
+                            .font(.caption)
+                            .foregroundColor(.red)
+                            .padding(10)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: DS.Radius.input, style: .continuous))
+                    }
+
+                    DSPrimaryButton(
+                        title: saving ? "保存中…" : "保存修改",
+                        loading: saving,
+                        disabled: title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                    ) {
+                        save()
+                    }
+                    .padding(.top, 4)
+                }
+                .padding(18)
+            }
+            .background(SheetBackdrop())
+            .navigationTitle("编辑书籍")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button("取消") { dismiss() }.foregroundColor(.secondary)
+                }
+            }
+        }
+        .presentationDetents([.large])
+    }
+
+    @ViewBuilder
+    private func fieldGroup<Content: View>(_ label: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label)
+                .font(.caption.weight(.semibold))
+                .foregroundColor(.secondary)
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func save() {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        saving = true
+        errorText = nil
+        var body: [String: Any] = [
+            "title": t,
+            "author": author.trimmingCharacters(in: .whitespacesAndNewlines),
+            "narrator": narrator.trimmingCharacters(in: .whitespacesAndNewlines),
+            "genre": genre.trimmingCharacters(in: .whitespacesAndNewlines),
+            "tags": tags.trimmingCharacters(in: .whitespacesAndNewlines),
+            "description": description.trimmingCharacters(in: .whitespacesAndNewlines),
+            "skip_intro": Int(skipIntroText.trimmingCharacters(in: .whitespaces)) ?? 0,
+            "skip_outro": Int(skipOutroText.trimmingCharacters(in: .whitespaces)) ?? 0,
+            "manual_corrected": true
+        ]
+        if let y = Int(yearText.trimmingCharacters(in: .whitespaces)), y > 0 {
+            body["year"] = y
+        }
+        Task {
+            do {
+                try await APIClient.shared.raw("PUT", "/api/books/\(book.id)", body: body)
+                Haptic.done()
+                onSaved()
+                dismiss()
+            } catch {
+                errorText = error.localizedDescription
+            }
+            saving = false
         }
     }
 }

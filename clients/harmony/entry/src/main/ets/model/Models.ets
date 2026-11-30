@@ -22,6 +22,10 @@ export interface Book {
   created_at?: string;
   progress_percent?: number;
   tags?: string;
+  genre?: string;
+  year?: number;
+  skip_intro?: number;
+  skip_outro?: number;
 }
 
 export interface Chapter {
