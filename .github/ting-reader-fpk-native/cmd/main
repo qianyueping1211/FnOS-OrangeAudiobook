@@ -101,29 +101,31 @@ stop_process() {
     rm -f -- "$PID_FILE" "$GATEWAY_SOCKET"
 }
 
+# 端口是否已有程序监听（任意地址）。
+port_busy() {
+    local port="$1"
+    if command -v ss >/dev/null 2>&1 && ss -ltn 2>/dev/null | awk '{print $4}' | grep -Eq "[:.]${port}$"; then
+        return 0
+    fi
+    (exec 3<>"/dev/tcp/127.0.0.1/${port}") 2>/dev/null
+}
+
 # 除飞牛网关入口外，额外开放一个 TCP 端口，供 iOS 等原生客户端直连（使用听书自己的账号登录）。
 # 端口已被占用时退回只走网关，避免服务因端口冲突无法启动。
 configure_listener() {
     local port="${TING_DIRECT_PORT:-3000}"
-    if (exec 3<>"/dev/tcp/127.0.0.1/${port}") 2>/dev/null; then
+    if port_busy "$port"; then
         export FNNAS_GATEWAY_ONLY=1
         log_msg "TCP port ${port} is already in use; gateway-only mode."
     else
+        unset FNNAS_GATEWAY_ONLY
         export TING_SERVER__HOST=0.0.0.0
         export TING_SERVER__PORT="$port"
         log_msg "Direct TCP port ${port} enabled alongside the fnOS gateway."
     fi
 }
 
-start_process() {
-    if status; then return 0; fi
-    # Reap an unready previous service before starting another copy.
-    stop_process
-    configure_listener
-    if ! "$CMD" --help >/dev/null 2>> "$LOG_FILE"; then
-        log_msg "Server executable check failed."
-        return 1
-    fi
+launch_service() {
     (
         cd "$TRIM_APPDEST/server"
         # Do not let the detached service inherit the lifecycle lock.
@@ -146,6 +148,26 @@ start_process() {
     done
     log_msg "Gateway health check timed out; see $SERVER_LOG."
     stop_process
+    return 1
+}
+
+start_process() {
+    if status; then return 0; fi
+    # Reap an unready previous service before starting another copy.
+    stop_process
+    configure_listener
+    if ! "$CMD" --help >/dev/null 2>> "$LOG_FILE"; then
+        log_msg "Server executable check failed."
+        return 1
+    fi
+    if launch_service; then return 0; fi
+    # 直连端口导致启动失败时，退回只走飞牛网关，保证应用可用。
+    if [ "${FNNAS_GATEWAY_ONLY:-}" != 1 ]; then
+        log_msg "Direct TCP listener failed to start; retrying in gateway-only mode."
+        stop_process
+        export FNNAS_GATEWAY_ONLY=1
+        if launch_service; then return 0; fi
+    fi
     return 1
 }
 
