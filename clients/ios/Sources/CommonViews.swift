@@ -2,7 +2,7 @@ import SwiftUI
 
 struct CoverView: View {
     let url: URL?
-    var corner: CGFloat = 14
+    var corner: CGFloat = DS.Radius.coverMd
     var badge: String? = nil
     var online = false
     var ratio: CGFloat = 1
@@ -91,8 +91,8 @@ struct BookRow: View {
     let book: Book
 
     var body: some View {
-        HStack(spacing: 12) {
-            CoverView(url: coverFor(book, width: 200), corner: 10)
+        HStack(spacing: DS.Space.md) {
+            CoverView(url: coverFor(book, width: 200), corner: DS.Radius.coverSm)
                 .frame(width: 56, height: 56)
             VStack(alignment: .leading, spacing: 3) {
                 Text(book.displayTitle)
@@ -132,7 +132,7 @@ struct MiniPlayerBar: View {
         if let book = player.book {
             VStack(spacing: 0) {
                 HStack(spacing: 11) {
-                    CoverView(url: coverFor(book, width: 150), corner: 9)
+                    CoverView(url: coverFor(book, width: 150), corner: DS.Radius.coverSm)
                         .frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(player.chapterTitle)

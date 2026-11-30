@@ -94,7 +94,7 @@ struct BookDetailView: View {
     @ViewBuilder
     private func header(_ book: Book) -> some View {
         VStack(spacing: 14) {
-            CoverView(url: coverFor(book, width: 600), corner: 18)
+            CoverView(url: coverFor(book, width: 600), corner: DS.Radius.coverLg)
                 .frame(width: 184, height: 184)
                 .shadow(color: .black.opacity(scheme == .dark ? 0.52 : 0.25), radius: 22, y: 12)
 

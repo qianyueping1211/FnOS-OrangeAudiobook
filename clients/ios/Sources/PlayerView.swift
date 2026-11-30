@@ -75,7 +75,7 @@ struct PlayerView: View {
                     VinylCover(url: coverFor(book, width: 800), playing: player.isPlaying, size: 266)
                         .frame(height: 360)
                 } else {
-                    CoverView(url: coverFor(book, width: 800), corner: 22)
+                    CoverView(url: coverFor(book, width: 800), corner: DS.Radius.coverXl)
                         .frame(maxWidth: 312, maxHeight: 312)
                         .shadow(color: Theme.accent.opacity(0.28), radius: 32, y: 18)
                         .shadow(color: .black.opacity(0.5), radius: 22, y: 14)
@@ -351,20 +351,21 @@ struct PlayerView: View {
                 }
                 if groups.count > 1 {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
+                        HStack(spacing: DS.Space.sm) {
                             ForEach(groups.indices, id: \.self) { gi in
                                 Button {
+                                    Haptic.tap()
                                     group = gi
                                 } label: {
-                                    Text("\(gi * groupSize + 1)-\(gi * groupSize + groups[gi].count)")
-                                        .font(.subheadline.weight(.semibold))
-                                        .padding(.horizontal, 12).padding(.vertical, 6)
-                                        .background(group == gi ? Theme.accent : Color(.secondarySystemFill), in: Capsule())
-                                        .foregroundColor(group == gi ? .white : .primary)
+                                    DSChip(
+                                        title: "\(gi * groupSize + 1)-\(gi * groupSize + groups[gi].count)",
+                                        active: group == gi
+                                    )
                                 }
+                                .buttonStyle(.plain)
                             }
                         }
-                        .padding(.horizontal).padding(.vertical, 8)
+                        .padding(.horizontal, DS.Space.page).padding(.vertical, 8)
                     }
                 }
                 ScrollViewReader { proxy in
@@ -407,12 +408,14 @@ struct PlayerView: View {
                         }
                     }
                     .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
                     .onAppear {
                         if let gi = groups.firstIndex(where: { $0.contains(player.index) }) { group = gi }
                         DispatchQueue.main.async { proxy.scrollTo(player.index, anchor: .center) }
                     }
                 }
             }
+            .background(SheetBackdrop())
             .navigationTitle("章节列表")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

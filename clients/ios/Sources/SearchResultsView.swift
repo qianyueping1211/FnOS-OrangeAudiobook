@@ -96,7 +96,7 @@ struct SearchResultsView: View {
                         ForEach(Array(local.enumerated()), id: \.element.id) { idx, b in
                             NavigationLink(value: BookRoute(id: b.id)) {
                                 HStack(spacing: 12) {
-                                    CoverView(url: coverFor(b, width: 200), corner: 10)
+                                    CoverView(url: coverFor(b, width: 200), corner: DS.Radius.coverSm)
                                         .frame(width: 56, height: 56)
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(b.displayTitle)
@@ -155,7 +155,7 @@ struct SearchResultsView: View {
                                 Task { await open(item) }
                             } label: {
                                 HStack(spacing: 12) {
-                                    CoverView(url: item.coverUrl.flatMap { URL(string: $0) }, corner: 10)
+                                    CoverView(url: item.coverUrl.flatMap { URL(string: $0) }, corner: DS.Radius.coverSm)
                                         .frame(width: 56, height: 56)
                                     VStack(alignment: .leading, spacing: 4) {
                                         Text(item.title ?? "未命名")

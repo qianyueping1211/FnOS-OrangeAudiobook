@@ -94,17 +94,29 @@ struct HomeView: View {
                                 Spacer()
                                 moreButton(.playlists)
                             }
-                            .padding(.horizontal, 16)
-                            ForEach(playlists.prefix(4).map { $0 }) { p in
-                                NavigationLink(value: PlaylistRoute(id: p.id)) {
-                                    collectionRow("music.note.list", p.title, "\(p.count) 本")
+                            .padding(.horizontal, DS.Space.page)
+                            let pItems = Array(playlists.prefix(4))
+                            let sItems = Array(series.prefix(2))
+                            VStack(spacing: 0) {
+                                ForEach(Array(pItems.enumerated()), id: \.element.id) { idx, p in
+                                    NavigationLink(value: PlaylistRoute(id: p.id)) {
+                                        collectionRow("music.note.list", p.title, "\(p.count) 本")
+                                    }
+                                    if idx < pItems.count - 1 || !sItems.isEmpty {
+                                        HairlineDivider(leading: 56)
+                                    }
+                                }
+                                ForEach(Array(sItems.enumerated()), id: \.element.id) { idx, s in
+                                    NavigationLink(value: SeriesRoute(id: s.id)) {
+                                        collectionRow("books.vertical", s.displayTitle, s.author ?? "")
+                                    }
+                                    if idx < sItems.count - 1 {
+                                        HairlineDivider(leading: 56)
+                                    }
                                 }
                             }
-                            ForEach(series.prefix(2).map { $0 }) { s in
-                                NavigationLink(value: SeriesRoute(id: s.id)) {
-                                    collectionRow("books.vertical", s.displayTitle, s.author ?? "")
-                                }
-                            }
+                            .glassSurface(cornerRadius: DS.Radius.card)
+                            .padding(.horizontal, DS.Space.page)
                         }
                         .buttonStyle(.plain)
                     }
@@ -181,7 +193,7 @@ struct HomeView: View {
             NavigationLink(value: BookRoute(id: item.bookId)) {
                 CoverView(
                     url: APIClient.shared.coverURL(item.coverUrl, libraryId: item.libraryId, bookId: item.bookId, width: 400),
-                    corner: 14
+                    corner: DS.Radius.coverMd
                 )
                 .frame(width: 96, height: 96)
             }
@@ -251,7 +263,7 @@ struct HomeView: View {
                     LinearGradient(
                         colors: scheme == .dark
                             ? [Color(red: 0.30, green: 0.14, blue: 0.08).opacity(0.86), Color(red: 0.13, green: 0.11, blue: 0.15).opacity(0.92)]
-                            : [Color.orange.opacity(0.12), Color(.secondarySystemGroupedBackground)],
+                            : [Theme.accent.opacity(0.12), Color(.secondarySystemGroupedBackground)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     )
@@ -306,11 +318,12 @@ struct HomeView: View {
     }
 
     private func collectionRow(_ icon: String, _ title: String, _ sub: String) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: DS.Space.md) {
             Image(systemName: icon)
-                .font(.title3)
+                .font(.subheadline.weight(.semibold))
                 .foregroundColor(Theme.accent)
-                .frame(width: 30)
+                .frame(width: 30, height: 30)
+                .background(Theme.accent.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.subheadline.weight(.semibold))
@@ -325,12 +338,12 @@ struct HomeView: View {
             }
             Spacer()
             Image(systemName: "chevron.right")
-                .font(.caption)
-                .foregroundColor(.secondary)
+                .font(.caption2)
+                .foregroundColor(.secondary.opacity(0.6))
         }
-        .padding(14)
-        .glassSurface(cornerRadius: 16)
-        .padding(.horizontal, 16)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 12)
+        .contentShape(Rectangle())
     }
 
     private func bookLink(_ b: Book) -> some View {

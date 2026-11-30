@@ -20,7 +20,7 @@ struct BookmarkBooksView: View {
                 ForEach(Array(items.enumerated()), id: \.element.id) { idx, it in
                     NavigationLink(value: BookmarkBooksRoute(bookId: it.bookId, title: it.bookTitle ?? "未命名")) {
                         HStack(spacing: 12) {
-                            CoverView(url: APIClient.shared.coverURL(it.coverUrl, libraryId: it.libraryId, bookId: it.bookId, width: 200), corner: 10)
+                            CoverView(url: APIClient.shared.coverURL(it.coverUrl, libraryId: it.libraryId, bookId: it.bookId, width: 200), corner: DS.Radius.coverSm)
                                 .frame(width: 56, height: 56)
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(it.bookTitle ?? "未命名")
@@ -78,12 +78,12 @@ struct BookmarkListView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 10) {
+            LazyVStack(spacing: 0) {
                 if loaded && items.isEmpty {
                     ErrorBanner(text: "这本书还没有书签")
-                        .padding(.top, 40)
+                        .padding(.top, 48)
                 }
-                ForEach(items) { b in
+                ForEach(Array(items.enumerated()), id: \.element.id) { idx, b in
                     Button {
                         Haptic.tap()
                         Task {
@@ -92,11 +92,11 @@ struct BookmarkListView: View {
                             }
                         }
                     } label: {
-                        HStack(spacing: 12) {
+                        HStack(spacing: DS.Space.md) {
                             Image(systemName: "bookmark.fill")
                                 .foregroundColor(Theme.accent)
                                 .frame(width: 34, height: 34)
-                                .background(Theme.accent.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                                .background(Theme.accent.opacity(0.16), in: RoundedRectangle(cornerRadius: DS.Radius.coverSm, style: .continuous))
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(b.chapterTitle ?? "章节")
                                     .font(.subheadline.weight(.semibold))
@@ -119,8 +119,9 @@ struct BookmarkListView: View {
                                 .font(.title3)
                                 .foregroundColor(Theme.accent)
                         }
-                        .padding(12)
-                        .glassSurface(cornerRadius: 16)
+                        .padding(.horizontal, DS.Space.page)
+                        .padding(.vertical, 12)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .contextMenu {
@@ -128,9 +129,12 @@ struct BookmarkListView: View {
                             Label("删除书签", systemImage: "trash")
                         }
                     }
+                    if idx < items.count - 1 {
+                        HairlineDivider(leading: 62)
+                    }
                 }
             }
-            .padding(16)
+            .padding(.vertical, 8)
         }
         .background(PageBackdrop())
         .navigationTitle(title)

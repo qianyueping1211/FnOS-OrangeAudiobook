@@ -1,5 +1,11 @@
 # iOS 客户端更新日志
 
+## [1.3.2]
+
+- 全应用设计规范彻底收口清零：所有封面圆角严格收口为 4 档（`DS.Radius.coverSm/Md/Lg/Xl`），所有卡片圆角统一为 `DS.Radius.card`（`16pt`），清除最后一处硬编码 `Color.orange`。
+- 定时关闭、书签管理、加入书单、章节列表 4 个弹窗全部升级为 `SheetBackdrop` + `DSTextField` + `DSPrimaryButton` + `DSChip` + 无框通透列表。
+- 消除最后 2 处每行独立灰框：书签详情改为无框通透行 + 分割线，首页「书单与系列」合并进单个 `16pt` 分组容器。
+
 ## [1.3.1]
 
 - 修复弹窗顶部发棕光斑与视觉层级问题：新增纯色 `SheetBackdrop` 用于所有模态弹窗；导航栏「取消」改为中性次级色、仅「保存」使用亮橙强调；`OrangeSegmentedControl` 严格收紧为 `34pt` 高度（与 `40pt` 搜索框拉开清晰主次层次）。

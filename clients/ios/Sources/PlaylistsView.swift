@@ -57,7 +57,7 @@ struct PlaylistsView: View {
     private func card(_ p: Playlist) -> some View {
         let coverURLs: [URL?] = (p.books ?? []).prefix(4).map { coverFor($0, width: 300) }
         return VStack(alignment: .leading, spacing: 8) {
-            PlaylistCollageCover(urls: coverURLs, corner: 14)
+            PlaylistCollageCover(urls: coverURLs, corner: DS.Radius.coverMd)
             VStack(alignment: .leading, spacing: 2) {
                 Text(p.title)
                     .font(.subheadline.weight(.semibold))
@@ -131,7 +131,7 @@ struct PlaylistDetailView: View {
                 VStack(spacing: 20) {
                     // 悬浮无框头部（与书籍详情页、系列详情页完全统一）
                     VStack(spacing: 14) {
-                        PlaylistCollageCover(urls: collageURLs, corner: 18)
+                        PlaylistCollageCover(urls: collageURLs, corner: DS.Radius.coverLg)
                             .frame(width: 180, height: 180)
                             .shadow(color: .black.opacity(0.42), radius: 22, y: 12)
 
@@ -172,7 +172,7 @@ struct PlaylistDetailView: View {
                                     if it.isSeries {
                                         NavigationLink(value: SeriesRoute(id: it.itemId)) {
                                             HStack(spacing: 12) {
-                                                CoverView(url: it.series?.cover, corner: 10)
+                                                CoverView(url: it.series?.cover, corner: DS.Radius.coverSm)
                                                     .frame(width: 56, height: 56)
                                                 VStack(alignment: .leading, spacing: 3) {
                                                     Text(it.title)
@@ -374,42 +374,91 @@ struct AddToPlaylistSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section(header: Text("新建书单")) {
-                    HStack {
-                        TextField("书单名称", text: $newTitle)
-                        Button("创建并加入") { createAndAdd() }
-                            .disabled(busy || newTitle.trimmingCharacters(in: .whitespaces).isEmpty)
+            ScrollView {
+                VStack(alignment: .leading, spacing: DS.Space.page) {
+                    VStack(alignment: .leading, spacing: DS.Space.sm) {
+                        Text("新建书单")
+                            .font(.caption.weight(.bold))
+                            .foregroundColor(.secondary)
+                        HStack(spacing: DS.Space.sm) {
+                            DSTextField(placeholder: "书单名称", text: $newTitle)
+                            DSPrimaryButton(
+                                title: "创建",
+                                loading: busy,
+                                disabled: newTitle.trimmingCharacters(in: .whitespaces).isEmpty
+                            ) {
+                                createAndAdd()
+                            }
+                            .frame(width: 88)
+                        }
                     }
-                }
-                Section(header: Text("加入已有书单")) {
-                    if lists.isEmpty {
-                        Text("还没有书单").foregroundColor(.secondary)
+                    .padding(.horizontal, DS.Space.page)
+
+                    if let m = message {
+                        Text(m)
+                            .font(.caption)
+                            .foregroundColor(Theme.accent)
+                            .padding(.horizontal, DS.Space.page)
                     }
-                    ForEach(lists) { p in
-                        Button {
-                            add(to: p)
-                        } label: {
-                            HStack {
-                                Text(p.title).foregroundColor(.primary)
-                                Spacer()
-                                Text("\(p.count) 本").font(.caption).foregroundColor(.secondary)
+
+                    VStack(alignment: .leading, spacing: DS.Space.sm) {
+                        Text("加入已有书单")
+                            .font(.caption.weight(.bold))
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, DS.Space.page)
+
+                        if lists.isEmpty {
+                            ErrorBanner(text: "还没有书单")
+                        } else {
+                            LazyVStack(spacing: 0) {
+                                ForEach(Array(lists.enumerated()), id: \.element.id) { idx, p in
+                                    Button {
+                                        Haptic.tap()
+                                        add(to: p)
+                                    } label: {
+                                        HStack(spacing: DS.Space.md) {
+                                            Image(systemName: "music.note.list")
+                                                .foregroundColor(Theme.accent)
+                                                .frame(width: 32, height: 32)
+                                                .background(Theme.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: DS.Radius.coverSm, style: .continuous))
+                                            VStack(alignment: .leading, spacing: 2) {
+                                                Text(p.title)
+                                                    .font(.subheadline.weight(.medium))
+                                                    .foregroundColor(.primary)
+                                                    .lineLimit(1)
+                                                Text("\(p.count) 本")
+                                                    .font(.caption)
+                                                    .foregroundColor(.secondary)
+                                            }
+                                            Spacer()
+                                            Image(systemName: "plus.circle")
+                                                .font(.title3)
+                                                .foregroundColor(Theme.accent)
+                                        }
+                                        .padding(.horizontal, DS.Space.page)
+                                        .padding(.vertical, 11)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .disabled(busy)
+                                    if idx < lists.count - 1 {
+                                        HairlineDivider(leading: 60)
+                                    }
+                                }
                             }
                         }
-                        .disabled(busy)
                     }
                 }
-                if let m = message {
-                    Section { Text(m).font(.footnote).foregroundColor(.secondary) }
-                }
+                .padding(.vertical, 12)
             }
-            .scrollContentBackground(.hidden)
             .background(SheetBackdrop())
             .navigationTitle("加入书单")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("完成") { dismiss() }
+                        .fontWeight(.semibold)
+                        .foregroundColor(Theme.accent)
                 }
             }
             .task { await load() }

@@ -153,7 +153,7 @@ struct PlaylistManageSheet: View {
                                 ForEach(Array(online.enumerated()), id: \.element.id) { idx, it in
                                     Button { Task { await addOnline(it) } } label: {
                                         HStack(spacing: 12) {
-                                            CoverView(url: it.coverUrl.flatMap { URL(string: $0) }, corner: 9)
+                                            CoverView(url: it.coverUrl.flatMap { URL(string: $0) }, corner: DS.Radius.coverSm)
                                                 .frame(width: 50, height: 50)
                                             VStack(alignment: .leading, spacing: 3) {
                                                 Text(it.title ?? "未命名")
@@ -202,7 +202,7 @@ struct PlaylistManageSheet: View {
             ForEach(Array(books.enumerated()), id: \.element.id) { idx, b in
                 Button { toggle(b) } label: {
                     HStack(spacing: 12) {
-                        CoverView(url: coverFor(b, width: 150), corner: 9)
+                        CoverView(url: coverFor(b, width: 150), corner: DS.Radius.coverSm)
                             .frame(width: 50, height: 50)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(b.displayTitle)

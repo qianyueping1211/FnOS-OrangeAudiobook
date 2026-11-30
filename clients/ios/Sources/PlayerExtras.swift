@@ -292,7 +292,8 @@ struct SleepSheet: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 20)
+        .padding(.horizontal, DS.Space.page)
+        .background(SheetBackdrop())
     }
 
     private func preset(_ title: String, _ action: @escaping () -> Void) -> some View {
@@ -301,16 +302,17 @@ struct SleepSheet: View {
             action()
         } label: {
             Text(title)
-                .font(.body.weight(.medium))
+                .font(.subheadline.weight(.medium))
+                .foregroundColor(.primary)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 18)
-                .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .frame(height: 52)
+                .glassSurface(cornerRadius: DS.Radius.button)
         }
         .buttonStyle(.plain)
     }
 }
 
-// MARK: - 播放页书签管理
+// MARK: - 播放页书签管理（统一 SheetBackdrop + DSTextField + 无框通透列表）
 
 struct BookmarkManagerSheet: View {
     let bookId: String
@@ -326,54 +328,103 @@ struct BookmarkManagerSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                Section(header: Text("在当前位置添加")) {
-                    Text("\(player.chapterTitle) · \(formatTime(player.currentTime))")
-                        .font(.footnote)
-                        .foregroundColor(.secondary)
-                    TextField("备注（可选）", text: $newNote)
-                    Button {
-                        add()
-                    } label: {
-                        Label("添加书签", systemImage: "bookmark.fill")
+            ScrollView {
+                VStack(alignment: .leading, spacing: DS.Space.page) {
+                    VStack(alignment: .leading, spacing: DS.Space.sm) {
+                        Text("在当前位置添加")
+                            .font(.caption.weight(.bold))
+                            .foregroundColor(.secondary)
+                        Text("\(player.chapterTitle) · \(formatTime(player.currentTime))")
+                            .font(.caption.monospacedDigit())
+                            .foregroundColor(Theme.accent)
+                        DSTextField(placeholder: "备注（可选）", text: $newNote, icon: "pencil")
+                        DSPrimaryButton(title: "添加书签", icon: "bookmark.fill") {
+                            add()
+                        }
                     }
-                }
-                Section(header: Text("这本书的书签")) {
-                    if loaded && items.isEmpty {
-                        Text("还没有书签").foregroundColor(.secondary)
+                    .padding(14)
+                    .glassSurface(cornerRadius: DS.Radius.card)
+                    .padding(.horizontal, DS.Space.page)
+
+                    if let m = message {
+                        Text(m)
+                            .font(.caption)
+                            .foregroundColor(Theme.accent)
+                            .padding(.horizontal, DS.Space.page)
                     }
-                    ForEach(items) { b in
-                        Button {
-                            jump(to: b)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(b.chapterTitle ?? "章节").foregroundColor(.primary).lineLimit(1)
-                                HStack(spacing: 6) {
-                                    Image(systemName: "bookmark.fill").foregroundColor(Theme.accent)
-                                    Text(formatTime(b.position))
-                                    Text((b.note ?? "").isEmpty ? "无备注" : "· " + (b.note ?? ""))
-                                        .lineLimit(2)
+
+                    VStack(alignment: .leading, spacing: DS.Space.sm) {
+                        Text("这本书的书签（\(items.count)）")
+                            .font(.caption.weight(.bold))
+                            .foregroundColor(.secondary)
+                            .padding(.horizontal, DS.Space.page)
+
+                        if loaded && items.isEmpty {
+                            ErrorBanner(text: "还没有书签")
+                        } else {
+                            LazyVStack(spacing: 0) {
+                                ForEach(Array(items.enumerated()), id: \.element.id) { idx, b in
+                                    Button {
+                                        Haptic.tap()
+                                        jump(to: b)
+                                    } label: {
+                                        HStack(spacing: DS.Space.md) {
+                                            Image(systemName: "bookmark.fill")
+                                                .foregroundColor(Theme.accent)
+                                                .frame(width: 30, height: 30)
+                                                .background(Theme.accent.opacity(0.15), in: RoundedRectangle(cornerRadius: DS.Radius.coverSm, style: .continuous))
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(b.chapterTitle ?? "章节")
+                                                    .font(.subheadline.weight(.medium))
+                                                    .foregroundColor(.primary)
+                                                    .lineLimit(1)
+                                                HStack(spacing: 6) {
+                                                    Text(formatTime(b.position))
+                                                        .font(.caption.weight(.semibold).monospacedDigit())
+                                                        .foregroundColor(Theme.accent)
+                                                    if let n = b.note, !n.isEmpty {
+                                                        Text("· " + n)
+                                                            .font(.caption)
+                                                            .foregroundColor(.secondary)
+                                                            .lineLimit(2)
+                                                    }
+                                                }
+                                            }
+                                            Spacer()
+                                            Image(systemName: "play.circle.fill")
+                                                .foregroundColor(Theme.accent)
+                                        }
+                                        .padding(.horizontal, DS.Space.page)
+                                        .padding(.vertical, 11)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .contextMenu {
+                                        Button { editing = b; editNote = b.note ?? "" } label: {
+                                            Label("编辑备注", systemImage: "pencil")
+                                        }
+                                        Button(role: .destructive) { delete(b) } label: {
+                                            Label("删除书签", systemImage: "trash")
+                                        }
+                                    }
+                                    if idx < items.count - 1 {
+                                        HairlineDivider(leading: 58)
+                                    }
                                 }
-                                .font(.caption)
-                                .foregroundColor(.secondary)
                             }
                         }
-                        .swipeActions(edge: .trailing) {
-                            Button(role: .destructive) { delete(b) } label: { Label("删除", systemImage: "trash") }
-                            Button { editing = b; editNote = b.note ?? "" } label: { Label("备注", systemImage: "pencil") }
-                                .tint(.blue)
-                        }
                     }
                 }
-                if let m = message {
-                    Section { Text(m).font(.footnote).foregroundColor(.secondary) }
-                }
+                .padding(.vertical, 12)
             }
+            .background(SheetBackdrop())
             .navigationTitle("书签")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button("完成") { dismiss() }
+                        .fontWeight(.semibold)
+                        .foregroundColor(Theme.accent)
                 }
             }
             .alert("编辑备注", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {

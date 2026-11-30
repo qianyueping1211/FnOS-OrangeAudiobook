@@ -31,7 +31,7 @@ struct MineView: View {
                     Spacer()
                 }
                 .padding(16)
-                .glassSurface(cornerRadius: 20)
+                .glassSurface(cornerRadius: DS.Radius.card)
 
                 // 我的内容
                 VStack(alignment: .leading, spacing: 8) {
@@ -53,7 +53,7 @@ struct MineView: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .glassSurface(cornerRadius: 18)
+                    .glassSurface(cornerRadius: DS.Radius.card)
                 }
 
                 // 设置
@@ -66,7 +66,7 @@ struct MineView: View {
                         row("slider.horizontal.3", .blue, "个性化设置", "主题、书架、播放偏好")
                     }
                     .buttonStyle(.plain)
-                    .glassSurface(cornerRadius: 18)
+                    .glassSurface(cornerRadius: DS.Radius.card)
                 }
 
                 // 关于
@@ -94,7 +94,7 @@ struct MineView: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 13)
                     }
-                    .glassSurface(cornerRadius: 18)
+                    .glassSurface(cornerRadius: DS.Radius.card)
                 }
 
                 // 退出登录
@@ -220,7 +220,7 @@ struct HistoryView: View {
                         Spacer()
                     }
                     .padding(12)
-                    .glassSurface(cornerRadius: 14)
+                    .glassSurface(cornerRadius: DS.Radius.card)
                     .padding(.horizontal, 16)
                     .padding(.bottom, 10)
                 }
@@ -232,7 +232,7 @@ struct HistoryView: View {
                     ForEach(Array(items.enumerated()), id: \.element.id) { idx, it in
                         NavigationLink(value: BookRoute(id: it.bookId)) {
                             HStack(spacing: 12) {
-                                CoverView(url: APIClient.shared.coverURL(it.coverUrl, libraryId: it.libraryId, bookId: it.bookId, width: 200), corner: 10)
+                                CoverView(url: APIClient.shared.coverURL(it.coverUrl, libraryId: it.libraryId, bookId: it.bookId, width: 200), corner: DS.Radius.coverSm)
                                     .frame(width: 56, height: 56)
                                 VStack(alignment: .leading, spacing: 4) {
                                     Text(it.bookTitle ?? "未命名")
