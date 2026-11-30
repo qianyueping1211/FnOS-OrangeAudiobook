@@ -74,9 +74,11 @@ jobs:
           VERSION=$(grep -m1 'MARKETING_VERSION:' project.yml | sed -E 's/.*"(.*)".*/\1/')
           TAG="ios-v${VERSION}-build-${{ github.run_number }}"
           TITLE="橙子听书 iOS v${VERSION} (build ${{ github.run_number }})"
+          IPA_NAME="OrangeAudiobook-ios-v${VERSION}-build-${{ github.run_number }}.ipa"
+          cp OrangeAudiobook.ipa "$IPA_NAME"
           NOTES=$(awk -v ver="## [${VERSION}]" '$0 == ver {flag=1; next} /^## \[/ && flag {exit} flag' CHANGELOG.md)
           BODY=$(printf "%s\n\n未签名 IPA，请使用 AltStore / SideStore / Sideloadly 等自行签名安装。" "$NOTES")
-          gh release create "$TAG" OrangeAudiobook.ipa \
+          gh release create "$TAG" "$IPA_NAME" \
             --title "$TITLE" \
             --notes "$BODY" \
             --latest=false

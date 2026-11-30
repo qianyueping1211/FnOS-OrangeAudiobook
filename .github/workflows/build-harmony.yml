@@ -117,15 +117,20 @@ jobs:
           VERSION=$(grep -m1 '"versionName"' AppScope/app.json5 | sed -E 's/.*"versionName"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/')
           TAG="harmony-v${VERSION}-build-${{ github.run_number }}"
           TITLE="橙子听书 HarmonyOS v${VERSION} (build ${{ github.run_number }})"
+          APP_NAME="OrangeAudiobook-harmony-v${VERSION}-build-${{ github.run_number }}.app"
+          ZIP_NAME="OrangeAudiobook-harmony-v${VERSION}-build-${{ github.run_number }}.app.zip"
+          HAP_NAME="OrangeAudiobook-harmony-v${VERSION}-build-${{ github.run_number }}.hap"
+          cp OrangeAudiobook.app "$APP_NAME"
+          cp OrangeAudiobook.hap "$HAP_NAME"
+          zip -q "$ZIP_NAME" "$APP_NAME"
           NOTES=$(awk -v ver="## [${VERSION}]" '$0 == ver {flag=1; next} /^## \[/ && flag {exit} flag' CHANGELOG.md)
           if [ "$SIGNED" = "true" ]; then
-            SUFFIX='已使用发布证书自动签名：解压 `OrangeAudiobook-harmony-app.zip` 得到的 `OrangeAudiobook.app` 可直接上传至华为 AGC 邀测（AppTest）或应用市场发布。'
+            SUFFIX="已使用发布证书自动签名：解压 ${ZIP_NAME} 得到的 ${APP_NAME} 可直接上传至华为 AGC 邀测（AppTest）或应用市场发布。"
           else
             SUFFIX='未签名包（HarmonyOS 5.0+ / API 12+）。'
           fi
-          zip -q OrangeAudiobook-harmony-app.zip OrangeAudiobook.app
           BODY=$(printf "%s\n\n%s" "$NOTES" "$SUFFIX")
-          gh release create "$TAG" OrangeAudiobook-harmony-app.zip OrangeAudiobook.hap \
+          gh release create "$TAG" "$ZIP_NAME" "$HAP_NAME" \
             --title "$TITLE" \
             --notes "$BODY" \
             --latest=false
