@@ -1,9 +1,10 @@
 <view class="pad row between">
   <view class="grow"><view class="title ellipsis">{{title}}</view><view class="sub ellipsis">{{desc}}</view></view>
+  <text class="more" style="margin-right:28rpx" bindtap="add">＋ 添加</text>
   <text class="more" bindtap="menu">管理 ⋯</text>
 </view>
 <view class="pad" style="padding-top:0"><input class="input" placeholder="在书单中搜索" bindinput="onSearch" /></view>
-<view wx:if="{{!items.length}}" class="empty">书单是空的，在书籍详情页点「加入书单」添加</view>
+<view wx:if="{{!items.length}}" class="empty">书单是空的，点右上角「＋ 添加」搜索并加入书籍</view>
 <view class="list-item" wx:for="{{items}}" wx:key="key" data-n="{{index}}" bindtap="open" bindlongpress="longpress">
   <image wx:if="{{item.cover}}" class="cv" src="{{item.cover}}" mode="aspectFill" />
   <view class="grow"><view class="ellipsis2">{{item.title}}</view><view class="sub ellipsis">{{item.sub}}</view></view>

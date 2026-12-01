@@ -1,4 +1,5 @@
 <view class="pad">
+  <view wx:if="{{pick}}" class="sub" style="margin-bottom:16rpx">点击书籍即可加入书单，可连续添加</view>
   <input class="input" focus placeholder="搜索书名" value="{{q}}" confirm-type="search" bindinput="onInput" bindconfirm="run" />
   <view wx:if="{{onlineOn}}" class="modes">
     <text class="chip {{mode === 0 ? 'on' : ''}}" data-m="0" bindtap="setMode">全部</text>
@@ -13,7 +14,7 @@
   <view wx:elif="{{q && !local.length}}" class="empty">没有找到相关书籍</view>
   <view class="grid">
     <view class="cell" wx:for="{{local}}" wx:key="id" data-id="{{item.id}}" bindtap="openLocal">
-      <book-card cover="{{item.cover}}" title="{{item.title}}" sub="{{item.sub}}" />
+      <book-card cover="{{item.cover}}" title="{{item.title}}" sub="{{added[item.id] ? '✓ 已加入' : item.sub}}" />
     </view>
   </view>
 </block>

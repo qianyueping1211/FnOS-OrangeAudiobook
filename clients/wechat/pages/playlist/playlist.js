@@ -49,6 +49,7 @@ Page({
       }
     })
   },
+  add() { wx.navigateTo({ url: '/pages/search/search?pick=' + this.id }) },
   menu() {
     wx.showActionSheet({
       itemList: ['重命名', '删除书单'],

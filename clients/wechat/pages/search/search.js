@@ -3,9 +3,30 @@ const settings = require('../../utils/settings')
 const { toast } = require('../../utils/util')
 
 Page({
-  data: { q: '', mode: 0, local: [], online: [], busy: false, onlineBusy: false, onlineMsg: '', onlineOn: true, opening: '' },
+  data: { q: '', mode: 0, local: [], online: [], busy: false, onlineBusy: false, onlineMsg: '', onlineOn: true, opening: '', pick: '', added: {} },
   seq: 0,
-  onLoad() { this.seq = 0; this.setData({ onlineOn: settings.get().onlineBooks }) },
+  onLoad(opts) {
+    this.seq = 0
+    this.setData({ onlineOn: settings.get().onlineBooks, pick: opts.pick || '' })
+    if (opts.pick) wx.setNavigationBarTitle({ title: '添加到书单' })
+  },
+  async addToList(bookId) {
+    if (this.data.added[bookId]) return toast('已经添加过了')
+    try {
+      const full = await api.get('/api/playlists/' + this.data.pick)
+      const items = ((full.items && full.items.length ? full.items : (full.books || []).map(b => ({ item_type: 'book', item_id: b.id }))) || [])
+        .map(r => ({ item_type: r.item_type, item_id: r.item_id }))
+      if (items.some(it => it.item_type === 'book' && it.item_id === bookId)) {
+        this.setData({ added: Object.assign({}, this.data.added, { [bookId]: true }) })
+        return toast('书单里已经有这本书了')
+      }
+      items.push({ item_type: 'book', item_id: bookId })
+      await api.put('/api/playlists/' + this.data.pick, { items })
+      api.clearCache()
+      this.setData({ added: Object.assign({}, this.data.added, { [bookId]: true }) })
+      toast('已加入书单')
+    } catch (e) { toast('添加失败') }
+  },
   onInput(e) {
     this.setData({ q: e.detail.value })
     clearTimeout(this.timer)
@@ -28,11 +49,11 @@ Page({
       const all = await api.get('/api/books', { search: q })
       if (my !== this.seq) return
       const kw = q.toLowerCase()
-      const local = (all || [])
+      const local0 = (all || [])
         .filter(b => b.library_type !== 'source' && (b.title || '').toLowerCase().indexOf(kw) >= 0)
         .slice(0, 60)
         .map(b => ({ id: b.id, title: b.title || '未命名', sub: b.author || '', cover: api.coverUrl(b, 200) }))
-      this.setData({ local })
+      this.setData({ local: local0 })
     } catch (e) {}
     if (my === this.seq) this.setData({ busy: false })
   },
@@ -67,14 +88,19 @@ Page({
     }
     if (my === this.seq) this.setData({ onlineBusy: false })
   },
-  openLocal(e) { wx.navigateTo({ url: '/pages/book/book?id=' + e.currentTarget.dataset.id }) },
+  openLocal(e) {
+    const id = e.currentTarget.dataset.id
+    if (this.data.pick) return this.addToList(id)
+    wx.navigateTo({ url: '/pages/book/book?id=' + id })
+  },
   async openOnline(e) {
     const it = this.data.online[e.currentTarget.dataset.i]
     if (!it || this.data.opening) return
     this.setData({ opening: it.key })
     try {
       const r = await api.post('/api/v1/scraper/books', { source: it.source, book: { id: it.id } })
-      if (r && r.book_id) wx.navigateTo({ url: '/pages/book/book?id=' + r.book_id })
+      if (r && r.book_id && this.data.pick) await this.addToList(r.book_id)
+      else if (r && r.book_id) wx.navigateTo({ url: '/pages/book/book?id=' + r.book_id })
       else toast('打开这本书失败')
     } catch (err) { toast('打开这本书失败') }
     this.setData({ opening: '' })
