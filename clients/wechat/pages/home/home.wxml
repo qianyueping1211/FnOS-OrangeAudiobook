@@ -1,25 +1,25 @@
-<view class="pad">
-  <view class="searchbar card" bindtap="search">🔍 搜索书名、在线书源</view>
+<view class="top">
+  <view class="hello">橙子听书</view>
+  <view class="searchbar" bindtap="search"><text class="sicon">⌕</text><text>搜索书名、在线书源</text></view>
 </view>
 
-<view wx:if="{{hero}}" class="pad" style="padding-top:0">
-  <view class="hero card" bindtap="resume">
-    <image wx:if="{{hero.cover}}" class="hcover" src="{{hero.cover}}" mode="aspectFill" />
-    <view class="grow hinfo">
-      <view class="sub">继续收听</view>
-      <view class="htitle ellipsis2">{{hero.title}}</view>
-      <view class="sub ellipsis">{{hero.chapter}}</view>
-      <view class="sub">{{hero.pos}}</view>
-    </view>
-    <view class="play">▶</view>
+<view wx:if="{{hero}}" class="hero" bindtap="resume">
+  <image wx:if="{{hero.cover}}" class="hcover" src="{{hero.cover}}" mode="aspectFill" />
+  <view wx:else class="hcover hph">书</view>
+  <view class="hinfo">
+    <view class="hlabel">继续收听</view>
+    <view class="htitle ellipsis">{{hero.title}}</view>
+    <view class="hsub ellipsis">{{hero.chapter}}</view>
+    <view class="hsub">{{hero.pos}}</view>
   </view>
+  <view class="play">▶</view>
 </view>
 
-<view class="tiles">
-  <view class="tile card" bindtap="toShelf"><view class="ticon">📚</view>书架</view>
-  <view class="tile card" bindtap="toFav"><view class="ticon">❤️</view>收藏</view>
-  <view class="tile card" bindtap="toHistory"><view class="ticon">🕘</view>最近收听</view>
-  <view class="tile card" bindtap="toPlaylists"><view class="ticon">🎵</view>书单</view>
+<view class="quick">
+  <view class="q" bindtap="toShelf"><view class="qi c1">📚</view><text>书架</text></view>
+  <view class="q" bindtap="toFav"><view class="qi c2">❤️</view><text>收藏</text></view>
+  <view class="q" bindtap="toHistory"><view class="qi c3">🕘</view><text>最近</text></view>
+  <view class="q" bindtap="toPlaylists"><view class="qi c4">🎵</view><text>书单</text></view>
 </view>
 
 <view wx:if="{{loading && !latest.length}}" class="empty">加载中…</view>
