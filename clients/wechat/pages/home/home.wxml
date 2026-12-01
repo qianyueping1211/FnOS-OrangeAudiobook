@@ -12,7 +12,7 @@
     <view class="hsub ellipsis">{{hero.chapter}}</view>
     <view class="hsub">{{hero.pos}}</view>
   </view>
-  <view class="play">▶</view>
+  <view class="play"><view class="ic ic-play"></view></view>
 </view>
 
 <view class="quick">

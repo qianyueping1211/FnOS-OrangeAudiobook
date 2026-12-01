@@ -1,3 +1,4 @@
+@import "../../icons.wxss";
 .page { position: fixed; inset: 0; overflow: hidden; background: #fff; }
 .bg { position: absolute; inset: -60rpx; width: calc(100% + 120rpx); height: calc(100% + 120rpx); filter: blur(60rpx); opacity: .55; }
 .mask { position: absolute; inset: 0; background: linear-gradient(to bottom, rgba(255,255,255,.1), #fff 85%); }
@@ -11,11 +12,11 @@
 .slider { }
 .times { display: flex; justify-content: space-between; color: var(--sub); font-size: 24rpx; }
 .ctrl { display: flex; align-items: center; justify-content: space-between; }
-.c { width: 110rpx; text-align: center; font-size: 48rpx; position: relative; }
+.c { width: 110rpx; display: flex; align-items: center; justify-content: center; font-size: 48rpx; position: relative; }
 .c .g { font-size: 56rpx; line-height: 1; }
 .c.sk { display: flex; flex-direction: column; align-items: center; }
 .c .n { font-size: 22rpx; color: var(--sub); margin-top: 4rpx; }
-.c.big { width: 150rpx; height: 150rpx; line-height: 150rpx; border-radius: 50%; background: var(--orange); color: #fff; font-size: 54rpx; }
+.c.big { width: 150rpx; height: 150rpx; border-radius: 50%; background: var(--orange); color: #fff; font-size: 54rpx; }
 .bottom { display: flex; justify-content: space-around; color: var(--orange); font-size: 28rpx; padding: 8rpx 0; }
 .overlay { position: absolute; inset: 0; background: rgba(0,0,0,.4); display: flex; align-items: flex-end; z-index: 20; }
 .sheet { width: 100%; box-sizing: border-box; background: #fff; border-radius: 36rpx 36rpx 0 0; padding: 32rpx 32rpx calc(32rpx + env(safe-area-inset-bottom)); max-height: 75vh; }

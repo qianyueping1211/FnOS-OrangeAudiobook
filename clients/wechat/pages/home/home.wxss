@@ -1,3 +1,4 @@
+@import "../../icons.wxss";
 .top { padding: 24rpx 32rpx 8rpx; }
 .hello { font-size: 48rpx; font-weight: 800; margin-bottom: 20rpx; }
 .searchbar { display: flex; align-items: center; height: 76rpx; padding: 0 28rpx; border-radius: 999rpx; background: rgba(0,0,0,.05); color: var(--sub); font-size: 28rpx; }
@@ -9,7 +10,7 @@
 .hlabel { font-size: 22rpx; opacity: .85; margin-bottom: 4rpx; }
 .htitle { font-size: 34rpx; font-weight: 700; }
 .hsub { font-size: 24rpx; opacity: .85; margin-top: 4rpx; }
-.play { width: 80rpx; height: 80rpx; border-radius: 50%; background: #fff; color: #ea580c; display: flex; align-items: center; justify-content: center; font-size: 30rpx; flex-shrink: 0; margin-left: 16rpx; }
+.play { width: 80rpx; height: 80rpx; border-radius: 50%; background: #fff; color: #ea580c; display: flex; align-items: center; justify-content: center; font-size: 36rpx; flex-shrink: 0; margin-left: 16rpx; }
 .quick { display: flex; justify-content: space-around; padding: 36rpx 16rpx 8rpx; }
 .q { display: flex; flex-direction: column; align-items: center; font-size: 24rpx; }
 .qi { width: 104rpx; height: 104rpx; border-radius: 32rpx; display: flex; align-items: center; justify-content: center; font-size: 46rpx; margin-bottom: 12rpx; }

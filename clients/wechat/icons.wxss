@@ -1,0 +1,10 @@
+/* 纯 CSS 播放图标：不依赖字体，避免 iOS 把 ▶ 渲染成彩色 emoji。颜色跟随 color，大小跟随 font-size。 */
+.ic { display: inline-block; position: relative; width: 1em; height: 1em; vertical-align: middle; font-size: inherit; }
+.ic::before, .ic::after { content: ''; position: absolute; }
+.ic-play::before { left: .24em; top: .06em; border-style: solid; border-width: .44em 0 .44em .72em; border-color: transparent transparent transparent currentColor; }
+.ic-pause::before { left: .14em; top: .08em; width: .26em; height: .84em; background: currentColor; border-radius: .06em; }
+.ic-pause::after { left: .60em; top: .08em; width: .26em; height: .84em; background: currentColor; border-radius: .06em; }
+.ic-next::before { left: .06em; top: .1em; border-style: solid; border-width: .4em 0 .4em .66em; border-color: transparent transparent transparent currentColor; }
+.ic-next::after { left: .76em; top: .1em; width: .14em; height: .8em; background: currentColor; border-radius: .05em; }
+.ic-prev::before { left: .28em; top: .1em; border-style: solid; border-width: .4em .66em .4em 0; border-color: transparent currentColor transparent transparent; }
+.ic-prev::after { left: .1em; top: .1em; width: .14em; height: .8em; background: currentColor; border-radius: .05em; }
