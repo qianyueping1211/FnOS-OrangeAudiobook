@@ -2,9 +2,12 @@ const player = require('../../utils/player')
 const api = require('../../utils/api')
 
 Component({
-  data: { show: false, title: '', book: '', cover: '', playing: false, percent: 0 },
+  data: { onTab: true, show: false, title: '', book: '', cover: '', playing: false, percent: 0 },
   lifetimes: {
     attached() {
+      const pages = getCurrentPages()
+      const route = pages.length ? pages[pages.length - 1].route : ''
+      this.setData({ onTab: ['pages/home/home', 'pages/shelf/shelf', 'pages/playlists/playlists', 'pages/mine/mine'].indexOf(route) >= 0 })
       this._off = player.subscribe(s => {
         const ch = s.chapters[s.index]
         this.setData({

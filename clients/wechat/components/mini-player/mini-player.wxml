@@ -1,4 +1,4 @@
-<view wx:if="{{show}}" class="bar" bindtap="open">
+<view wx:if="{{show}}" class="bar {{onTab ? 'ontab' : ''}}" bindtap="open">
   <image wx:if="{{cover}}" class="cover" src="{{cover}}" mode="aspectFill" />
   <view class="info">
     <view class="t">{{title}}</view>
