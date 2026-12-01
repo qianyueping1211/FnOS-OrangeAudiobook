@@ -41,3 +41,7 @@ pages/                         home shelf search book player playlists playlist 
 - 首版，未经真机逐项验证。
 - 书单只能在书籍详情页添加书；系列条目在书单里可见但不能展开。
 - 不做下载 / 离线。
+
+## 图标来源
+
+导航、首页入口、播放页快退/快进图标取自 [Material Design Icons](https://pictogrammers.com/library/mdi/)（Apache-2.0），渲染为 PNG 放在 `images/` 下。

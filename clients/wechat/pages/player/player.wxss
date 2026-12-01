@@ -30,3 +30,4 @@
 .go { margin-left: 16rpx; padding: 22rpx 36rpx; }
 .cancel { text-align: center; color: #d33; padding: 24rpx 0 8rpx; }
 .row .input { margin-bottom: 0; background: #f2f2f4; }
+.skimg { width: 68rpx; height: 68rpx; }

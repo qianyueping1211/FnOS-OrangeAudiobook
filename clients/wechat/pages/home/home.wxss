@@ -14,4 +14,4 @@
 .quick { display: flex; justify-content: space-around; padding: 36rpx 16rpx 8rpx; }
 .q { display: flex; flex-direction: column; align-items: center; font-size: 24rpx; }
 .qi { width: 104rpx; height: 104rpx; border-radius: 32rpx; display: flex; align-items: center; justify-content: center; margin-bottom: 12rpx; background: rgba(249,115,22,.10); }
-.qimg { width: 52rpx; height: 52rpx; }
+.qimg { width: 56rpx; height: 56rpx; }

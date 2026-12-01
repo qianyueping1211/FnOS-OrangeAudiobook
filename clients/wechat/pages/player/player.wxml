@@ -16,9 +16,9 @@
 
     <view class="ctrl">
       <view class="c" bindtap="prev"><view class="ic ic-prev"></view></view>
-      <view class="c sk" bindtap="back15"><text class="g">↺</text><text class="n">15</text></view>
+      <view class="c" bindtap="back15"><image class="skimg" src="/images/player/back15.png" mode="aspectFit" /></view>
       <view class="c big" bindtap="toggle"><view class="ic {{playing ? 'ic-pause' : 'ic-play'}}"></view></view>
-      <view class="c sk" bindtap="fwd30"><text class="g">↻</text><text class="n">30</text></view>
+      <view class="c" bindtap="fwd30"><image class="skimg" src="/images/player/fwd30.png" mode="aspectFit" /></view>
       <view class="c" bindtap="next"><view class="ic ic-next"></view></view>
     </view>
 
