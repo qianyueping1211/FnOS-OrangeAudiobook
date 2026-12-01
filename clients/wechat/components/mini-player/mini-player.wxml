@@ -4,7 +4,7 @@
     <view class="t">{{title}}</view>
     <view class="s">{{book}}</view>
   </view>
-  <view class="btn" catchtap="toggle"><view class="ic {{playing ? 'ic-pause' : 'ic-play'}}"></view></view>
+  <view class="btn main" catchtap="toggle"><view class="ic {{playing ? 'ic-pause' : 'ic-play'}}"></view></view>
   <view class="btn" catchtap="next"><view class="ic ic-next"></view></view>
   <view class="prog"><view class="fill" style="width: {{percent}}%"></view></view>
 </view>
