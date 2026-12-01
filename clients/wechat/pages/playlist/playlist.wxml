@@ -1,7 +1,7 @@
 <view class="pad row between">
   <view class="grow"><view class="title ellipsis">{{title}}</view><view class="sub ellipsis">{{desc}}</view></view>
-  <text class="more" style="margin-right:28rpx" bindtap="add">＋ 添加</text>
-  <text class="more" bindtap="menu">管理 ⋯</text>
+  <view class="pill primary" bindtap="add">添加</view>
+  <view class="pill" bindtap="menu">编辑</view>
 </view>
 <view class="pad" style="padding-top:0"><input class="input" placeholder="在书单中搜索" bindinput="onSearch" /></view>
 <view wx:if="{{!items.length}}" class="empty">书单是空的，点右上角「＋ 添加」搜索并加入书籍</view>
