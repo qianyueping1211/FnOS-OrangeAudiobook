@@ -1,0 +1,19 @@
+<view class="pad"><view class="searchbar card" bindtap="search">🔍 搜索书名、在线书源</view></view>
+<scroll-view scroll-x class="filters">
+  <text class="chip {{libId === '' ? 'on' : ''}}" data-id="" bindtap="pickLib">全部书库</text>
+  <text wx:for="{{libs}}" wx:key="id" class="chip {{libId === item.id ? 'on' : ''}}" data-id="{{item.id}}" bindtap="pickLib">{{item.name}}</text>
+</scroll-view>
+<scroll-view scroll-x class="filters">
+  <text wx:for="{{sorts}}" wx:key="key" class="chip {{sort === item.key ? 'on' : ''}}" data-k="{{item.key}}" bindtap="pickSort">{{item.name}}</text>
+</scroll-view>
+
+<view class="grid">
+  <view class="cell" wx:for="{{items}}" wx:key="id" data-id="{{item.id}}" bindtap="openBook">
+    <book-card cover="{{item.cover}}" title="{{item.title}}" sub="{{item.sub}}" badge="{{item.badge}}" />
+  </view>
+</view>
+<view wx:if="{{loading}}" class="empty">加载中…</view>
+<view wx:elif="{{!items.length}}" class="empty">书架是空的</view>
+<view wx:elif="{{done}}" class="empty sub">没有更多了</view>
+<view class="safe-bottom"></view>
+<mini-player />

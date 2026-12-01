@@ -1,0 +1,15 @@
+<block wx:if="{{!bookId}}">
+  <view wx:if="{{loaded && !books.length}}" class="empty">还没有书签，在播放页点「书签」添加</view>
+  <view class="list-item" wx:for="{{books}}" wx:key="id" data-i="{{index}}" bindtap="openBook">
+    <image wx:if="{{item.cover}}" class="cv" src="{{item.cover}}" mode="aspectFill" />
+    <view class="grow"><view class="ellipsis" style="font-weight:600">{{item.title}}</view><view class="sub ellipsis">{{item.n}} 个书签 {{item.note}}</view></view>
+    <text class="arrow">›</text>
+  </view>
+</block>
+<block wx:else>
+  <view wx:if="{{loaded && !marks.length}}" class="empty">这本书还没有书签</view>
+  <view class="list-item" wx:for="{{marks}}" wx:key="id" data-i="{{index}}" bindtap="jump">
+    <view class="grow"><view class="ellipsis">{{item.chapter}} · {{item.time}}</view><view class="sub ellipsis">{{item.note}}</view></view>
+    <text class="arrow" catchtap="more" data-i="{{index}}">⋯</text>
+  </view>
+</block>

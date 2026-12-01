@@ -1,0 +1,56 @@
+<view class="pad">
+  <view class="searchbar card" bindtap="search">🔍 搜索书名、在线书源</view>
+</view>
+
+<view wx:if="{{hero}}" class="pad" style="padding-top:0">
+  <view class="hero card" bindtap="resume">
+    <image wx:if="{{hero.cover}}" class="hcover" src="{{hero.cover}}" mode="aspectFill" />
+    <view class="grow hinfo">
+      <view class="sub">继续收听</view>
+      <view class="htitle ellipsis2">{{hero.title}}</view>
+      <view class="sub ellipsis">{{hero.chapter}}</view>
+      <view class="sub">{{hero.pos}}</view>
+    </view>
+    <view class="play">▶</view>
+  </view>
+</view>
+
+<view class="tiles">
+  <view class="tile card" bindtap="toShelf"><view class="ticon">📚</view>书架</view>
+  <view class="tile card" bindtap="toFav"><view class="ticon">❤️</view>收藏</view>
+  <view class="tile card" bindtap="toHistory"><view class="ticon">🕘</view>最近收听</view>
+  <view class="tile card" bindtap="toPlaylists"><view class="ticon">🎵</view>书单</view>
+</view>
+
+<view wx:if="{{loading && !latest.length}}" class="empty">加载中…</view>
+<view wx:elif="{{failed && !latest.length && !recent.length}}" class="empty">加载失败，下拉重试</view>
+
+<view wx:if="{{recommended.length}}" class="section">
+  <view class="section-head"><text class="title">为你推荐</text><text class="more" bindtap="toShelf">更多 ›</text></view>
+  <scroll-view scroll-x class="hscroll" enable-flex="{{false}}">
+    <view class="hitem" wx:for="{{recommended}}" wx:key="id" data-id="{{item.id}}" bindtap="openBook">
+      <book-card cover="{{item.cover}}" title="{{item.title}}" sub="{{item.sub}}" badge="{{item.badge}}" online="{{item.online}}" />
+    </view>
+  </scroll-view>
+</view>
+
+<view wx:if="{{latest.length}}" class="section">
+  <view class="section-head"><text class="title">最近上新</text><text class="more" bindtap="toShelf">更多 ›</text></view>
+  <scroll-view scroll-x class="hscroll">
+    <view class="hitem" wx:for="{{latest}}" wx:key="id" data-id="{{item.id}}" bindtap="openBook">
+      <book-card cover="{{item.cover}}" title="{{item.title}}" sub="{{item.sub}}" badge="{{item.badge}}" />
+    </view>
+  </scroll-view>
+</view>
+
+<view wx:if="{{recent.length}}" class="section">
+  <view class="section-head"><text class="title">最近收听</text><text class="more" bindtap="toHistory">更多 ›</text></view>
+  <scroll-view scroll-x class="hscroll">
+    <view class="hitem" wx:for="{{recent}}" wx:key="id" data-id="{{item.id}}" bindtap="openBook">
+      <book-card cover="{{item.cover}}" title="{{item.title}}" sub="{{item.sub}}" />
+    </view>
+  </scroll-view>
+</view>
+
+<view class="safe-bottom"></view>
+<mini-player />

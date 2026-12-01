@@ -1,0 +1,2 @@
+.searchbar { padding: 24rpx 28rpx; color: var(--sub); }
+.filters { white-space: nowrap; padding: 0 32rpx 16rpx; }

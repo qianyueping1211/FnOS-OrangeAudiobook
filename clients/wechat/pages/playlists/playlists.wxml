@@ -1,0 +1,15 @@
+<view class="pad row between"><text class="title">我的书单</text><text class="more" bindtap="create">＋ 新建</text></view>
+<view wx:if="{{loaded && !lists.length}}" class="empty">还没有书单，点右上角新建</view>
+<view class="list-item" wx:for="{{lists}}" wx:key="id" data-id="{{item.id}}" bindtap="open">
+  <view class="covers">
+    <image wx:for="{{item.covers}}" wx:for-item="c" wx:key="*this" class="mini" src="{{c}}" mode="aspectFill" />
+    <view wx:if="{{!item.covers.length}}" class="mini ph">🎵</view>
+  </view>
+  <view class="grow">
+    <view class="ellipsis" style="font-weight:600">{{item.title}}</view>
+    <view class="sub ellipsis">{{item.count}} 本 {{item.desc}}</view>
+  </view>
+  <text class="arrow">›</text>
+</view>
+<view class="safe-bottom"></view>
+<mini-player />

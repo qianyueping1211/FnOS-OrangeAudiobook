@@ -1,0 +1,30 @@
+<view class="pad">
+  <input class="input" focus placeholder="搜索书名" value="{{q}}" confirm-type="search" bindinput="onInput" bindconfirm="run" />
+  <view wx:if="{{onlineOn}}" class="modes">
+    <text class="chip {{mode === 0 ? 'on' : ''}}" data-m="0" bindtap="setMode">全部</text>
+    <text class="chip {{mode === 1 ? 'on' : ''}}" data-m="1" bindtap="setMode">书架</text>
+    <text class="chip {{mode === 2 ? 'on' : ''}}" data-m="2" bindtap="setMode">在线</text>
+  </view>
+</view>
+
+<block wx:if="{{mode !== 2}}">
+  <view class="sh">书架</view>
+  <view wx:if="{{busy && !local.length}}" class="empty">搜索中…</view>
+  <view wx:elif="{{q && !local.length}}" class="empty">没有找到相关书籍</view>
+  <view class="grid">
+    <view class="cell" wx:for="{{local}}" wx:key="id" data-id="{{item.id}}" bindtap="openLocal">
+      <book-card cover="{{item.cover}}" title="{{item.title}}" sub="{{item.sub}}" />
+    </view>
+  </view>
+</block>
+
+<block wx:if="{{onlineOn && mode !== 1}}">
+  <view class="sh">在线书源</view>
+  <view wx:if="{{onlineBusy}}" class="empty">检索在线书源…</view>
+  <view wx:elif="{{onlineMsg && q}}" class="empty">{{onlineMsg}}</view>
+  <view class="grid">
+    <view class="cell" wx:for="{{online}}" wx:key="key" data-i="{{index}}" bindtap="openOnline">
+      <book-card cover="{{item.cover}}" title="{{item.title}}" sub="{{opening === item.key ? '打开中…' : item.sub}}" online="{{true}}" />
+    </view>
+  </view>
+</block>

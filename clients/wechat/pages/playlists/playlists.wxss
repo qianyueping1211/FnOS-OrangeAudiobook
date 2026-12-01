@@ -1,0 +1,4 @@
+.covers { display: flex; margin-right: 24rpx; }
+.mini { width: 96rpx; height: 96rpx; border-radius: 16rpx; background: #e5e5ea; margin-right: -28rpx; border: 4rpx solid #fff; display: flex; align-items: center; justify-content: center; }
+.mini:last-child { margin-right: 0; }
+.covers { margin-right: 44rpx; }

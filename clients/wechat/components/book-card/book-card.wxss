@@ -1,0 +1,10 @@
+.wrap { width: 100%; }
+.cover { position: relative; width: 100%; padding-top: 100%; border-radius: 20rpx; overflow: hidden; background: #e5e5ea; box-shadow: 0 4rpx 16rpx rgba(0,0,0,.12); }
+.img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.ph { display: flex; align-items: center; justify-content: center; color: #aaa; font-size: 56rpx; }
+.badge { position: absolute; left: 10rpx; bottom: 10rpx; background: rgba(0,0,0,.55); color: #fff; font-size: 20rpx; padding: 2rpx 12rpx; border-radius: 999rpx; }
+.online { position: absolute; right: 10rpx; top: 10rpx; background: rgba(0,0,0,.55); color: #fff; font-size: 20rpx; padding: 2rpx 12rpx; border-radius: 999rpx; }
+.t { margin-top: 12rpx; font-size: 26rpx; font-weight: 600; color: #1c1c1e; }
+.s { font-size: 22rpx; color: #8a8a8e; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ellipsis2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }

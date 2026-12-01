@@ -1,0 +1,102 @@
+<view class="page">
+  <image wx:if="{{cover}}" class="bg" src="{{cover}}" mode="aspectFill" />
+  <view class="mask"></view>
+  <view class="content">
+    <view class="coverbox">
+      <image wx:if="{{cover}}" class="cover {{playing ? '' : 'small'}}" src="{{cover}}" mode="aspectFill" />
+    </view>
+    <view class="title ellipsis2">{{title}}</view>
+    <view class="sub">{{book}}</view>
+    <view wx:if="{{error}}" class="err">{{error}}</view>
+
+    <view class="slider">
+      <slider min="0" max="{{dur || 1}}" value="{{pos}}" activeColor="#f97316" backgroundColor="rgba(0,0,0,.12)" block-size="14" bindchanging="onDrag" bindchange="onSeek" />
+      <view class="times"><text>{{posText}}</text><text>{{loading ? '加载中…' : remText}}</text></view>
+    </view>
+
+    <view class="ctrl">
+      <view class="c" bindtap="prev">⏮</view>
+      <view class="c" bindtap="back15">⏪<text class="n">15</text></view>
+      <view class="c big" bindtap="toggle">{{playing ? '❚❚' : '▶'}}</view>
+      <view class="c" bindtap="fwd30">⏩<text class="n">30</text></view>
+      <view class="c" bindtap="next">⏭</view>
+    </view>
+
+    <view class="bottom">
+      <text bindtap="openRate">{{rate}}x</text>
+      <text bindtap="openSleep">🌙 {{sleepLabel}}</text>
+      <text bindtap="openBookmarks">🔖 书签</text>
+      <text bindtap="openChapters">☰ 章节</text>
+    </view>
+  </view>
+
+  <view wx:if="{{sheet}}" class="overlay" bindtap="close">
+    <view class="sheet" catchtap="noop">
+      <block wx:if="{{sheet === 'rate'}}">
+        <view class="sh">播放速度</view>
+        <view class="chips">
+          <text class="chip {{rate === 0.75 ? 'on' : ''}}" data-r="0.75" bindtap="pickRate">0.75x</text>
+          <text class="chip {{rate === 1 ? 'on' : ''}}" data-r="1" bindtap="pickRate">1x</text>
+          <text class="chip {{rate === 1.25 ? 'on' : ''}}" data-r="1.25" bindtap="pickRate">1.25x</text>
+          <text class="chip {{rate === 1.5 ? 'on' : ''}}" data-r="1.5" bindtap="pickRate">1.5x</text>
+          <text class="chip {{rate === 1.75 ? 'on' : ''}}" data-r="1.75" bindtap="pickRate">1.75x</text>
+          <text class="chip {{rate === 2 ? 'on' : ''}}" data-r="2" bindtap="pickRate">2x</text>
+          <text class="chip {{rate === 2.5 ? 'on' : ''}}" data-r="2.5" bindtap="pickRate">2.5x</text>
+          <text class="chip {{rate === 3 ? 'on' : ''}}" data-r="3" bindtap="pickRate">3x</text>
+        </view>
+      </block>
+
+      <block wx:if="{{sheet === 'sleep'}}">
+        <view class="sh">定时关闭</view>
+        <view class="chips">
+          <text class="chip" data-m="15" bindtap="pickSleepMin">15 分钟</text>
+          <text class="chip" data-m="30" bindtap="pickSleepMin">30 分钟</text>
+          <text class="chip" data-m="45" bindtap="pickSleepMin">45 分钟</text>
+          <text class="chip" data-m="60" bindtap="pickSleepMin">60 分钟</text>
+        </view>
+        <view class="chips">
+          <text class="chip" data-n="1" bindtap="pickSleepEp">播完当前集</text>
+          <text class="chip" data-n="2" bindtap="pickSleepEp">播完 2 集</text>
+          <text class="chip" data-n="3" bindtap="pickSleepEp">播完 3 集</text>
+          <text class="chip" data-n="4" bindtap="pickSleepEp">播完 4 集</text>
+        </view>
+        <view class="row">
+          <input class="input grow" type="number" placeholder="自定义分钟" value="{{customMin}}" bindinput="onCustom" />
+          <view class="btn go" bindtap="startCustom">开始</view>
+        </view>
+        <view class="cancel" bindtap="cancelSleep">取消定时</view>
+      </block>
+
+      <block wx:if="{{sheet === 'chapters'}}">
+        <view class="sh">章节列表</view>
+        <view wx:if="{{hasExtra}}" class="chips">
+          <text class="chip {{tab === 0 ? 'on' : ''}}" data-t="0" bindtap="setTab">正文</text>
+          <text class="chip {{tab === 1 ? 'on' : ''}}" data-t="1" bindtap="setTab">番外</text>
+        </view>
+        <scroll-view wx:if="{{groups.length > 1}}" scroll-x class="groups">
+          <text wx:for="{{groups}}" wx:key="n" class="chip {{group === item.n ? 'on' : ''}}" data-g="{{item.n}}" bindtap="setGroup">{{item.label}}</text>
+        </scroll-view>
+        <scroll-view scroll-y class="list">
+          <view class="li" wx:for="{{rows}}" wx:key="id" data-i="{{item.i}}" bindtap="pickChapter">
+            <text class="grow ellipsis {{curIndex === item.i ? 'cur' : ''}}">{{item.title}}</text>
+            <text class="sub">{{item.dur}}</text>
+          </view>
+        </scroll-view>
+      </block>
+
+      <block wx:if="{{sheet === 'bookmarks'}}">
+        <view class="sh row between"><text>书签</text><text class="more" bindtap="addBookmark">＋ 在当前位置添加</text></view>
+        <scroll-view scroll-y class="list">
+          <view wx:if="{{!bookmarks.length}}" class="empty">还没有书签</view>
+          <view class="li" wx:for="{{bookmarks}}" wx:key="id" data-i="{{index}}" bindtap="jumpBookmark" bindlongpress="editBookmark">
+            <view class="grow">
+              <view class="ellipsis">{{item.chapter || '书签'}} · {{item.time}}</view>
+              <view class="sub ellipsis">{{item.note}}</view>
+            </view>
+            <text class="more" catchtap="editBookmark" data-i="{{index}}">⋯</text>
+          </view>
+        </scroll-view>
+      </block>
+    </view>
+  </view>
+</view>

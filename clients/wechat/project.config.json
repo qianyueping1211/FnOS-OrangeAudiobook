@@ -1,0 +1,14 @@
+{
+  "description": "橙子听书小程序",
+  "miniprogramRoot": "",
+  "compileType": "miniprogram",
+  "setting": {
+    "urlCheck": true,
+    "es6": true,
+    "enhance": true,
+    "postcss": true,
+    "minified": true
+  },
+  "appid": "",
+  "projectname": "orange-audiobook"
+}

@@ -1,0 +1,11 @@
+<view class="pad row between"><text class="title">最近收听</text><text wx:if="{{items.length}}" class="more" bindtap="clearAll">清空</text></view>
+<view wx:if="{{loaded && !items.length}}" class="empty">还没有收听记录</view>
+<view class="list-item" wx:for="{{items}}" wx:key="id" data-id="{{item.id}}" bindtap="open" bindlongpress="remove">
+  <image wx:if="{{item.cover}}" class="cv" src="{{item.cover}}" mode="aspectFill" />
+  <view class="grow">
+    <view class="ellipsis" style="font-weight:600">{{item.title}}</view>
+    <view class="sub ellipsis">{{item.chapter}}</view>
+    <view class="sub">{{item.pos ? '听到 ' + item.pos : ''}}</view>
+  </view>
+</view>
+<view wx:if="{{items.length}}" class="sub tip">长按可删除单条记录</view>

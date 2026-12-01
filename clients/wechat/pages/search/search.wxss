@@ -1,0 +1,2 @@
+.sh { padding: 16rpx 32rpx; font-size: 32rpx; font-weight: 700; }
+.modes { margin-top: 8rpx; }

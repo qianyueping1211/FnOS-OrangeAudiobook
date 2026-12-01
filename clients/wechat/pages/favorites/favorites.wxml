@@ -1,0 +1,6 @@
+<view wx:if="{{loaded && !items.length}}" class="empty">还没有收藏的书</view>
+<view class="grid" style="padding-top:24rpx">
+  <view class="cell" wx:for="{{items}}" wx:key="id" data-id="{{item.id}}" bindtap="open">
+    <book-card cover="{{item.cover}}" title="{{item.title}}" sub="{{item.sub}}" online="{{item.online}}" />
+  </view>
+</view>

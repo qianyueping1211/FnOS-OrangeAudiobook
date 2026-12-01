@@ -1,0 +1,2 @@
+.cv { width: 96rpx; height: 96rpx; border-radius: 16rpx; margin-right: 24rpx; background: #e5e5ea; flex-shrink: 0; }
+.arrow { padding: 12rpx 8rpx; }

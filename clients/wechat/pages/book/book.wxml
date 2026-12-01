@@ -1,0 +1,42 @@
+<view wx:if="{{loading}}" class="empty">加载中…</view>
+<view wx:elif="{{error}}" class="empty">{{error}}</view>
+<block wx:else>
+  <view class="head">
+    <image wx:if="{{cover}}" class="cover" src="{{cover}}" mode="aspectFill" />
+    <view class="name">{{book.title}}</view>
+    <view class="sub">{{book.author || '未知作者'}} · {{book.narrator || '未知演播'}} · {{chapters.length}} 章</view>
+    <view wx:if="{{tags.length}}" class="tags"><text class="tag" wx:for="{{tags}}" wx:key="*this">{{item}}</text></view>
+    <view class="btn go" bindtap="resume">{{resumeLabel}}</view>
+    <view class="actions">
+      <text bindtap="toggleFav">{{fav ? '❤️ 已收藏' : '🤍 收藏'}}</text>
+      <text bindtap="addToPlaylist">🎵 加入书单</text>
+      <text bindtap="addBookmark">🔖 书签</text>
+    </view>
+  </view>
+
+  <view wx:if="{{book.description}}" class="pad"><view class="card desc">{{book.description}}</view></view>
+
+  <view class="pad row between">
+    <view>
+      <text wx:if="{{!hasExtra}}" class="title">章节列表</text>
+      <block wx:else>
+        <text class="chip {{tab === 0 ? 'on' : ''}}" data-t="0" bindtap="setTab">正文</text>
+        <text class="chip {{tab === 1 ? 'on' : ''}}" data-t="1" bindtap="setTab">番外</text>
+      </block>
+    </view>
+    <text class="more" bindtap="toggleAsc">{{asc ? '正序 ↓' : '倒序 ↑'}}</text>
+  </view>
+  <scroll-view wx:if="{{groups.length > 1}}" scroll-x class="groups">
+    <text wx:for="{{groups}}" wx:key="n" class="chip {{group === item.n ? 'on' : ''}}" data-g="{{item.n}}" bindtap="setGroup">{{item.label}}</text>
+  </scroll-view>
+
+  <view class="list-item" wx:for="{{rows}}" wx:key="id" data-i="{{item.i}}" bindtap="playRow">
+    <view class="grow">
+      <view class="{{playingId === item.id ? 'cur' : ''}} ellipsis2">{{item.title}}</view>
+      <view class="sub">{{item.dur}}<text wx:if="{{item.st}}" class="st">{{item.st}}</text></view>
+    </view>
+    <text wx:if="{{playingId === item.id}}" class="cur">♪</text>
+  </view>
+</block>
+<view class="safe-bottom"></view>
+<mini-player />

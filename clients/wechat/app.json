@@ -1,0 +1,38 @@
+{
+  "pages": [
+    "pages/home/home",
+    "pages/shelf/shelf",
+    "pages/playlists/playlists",
+    "pages/mine/mine",
+    "pages/login/login",
+    "pages/search/search",
+    "pages/book/book",
+    "pages/player/player",
+    "pages/playlist/playlist",
+    "pages/history/history",
+    "pages/favorites/favorites",
+    "pages/bookmarks/bookmarks"
+  ],
+  "window": {
+    "navigationBarBackgroundColor": "#ffffff",
+    "navigationBarTitleText": "橙子听书",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#f6f6f8"
+  },
+  "tabBar": {
+    "color": "#8a8a8e",
+    "selectedColor": "#f97316",
+    "backgroundColor": "#ffffff",
+    "borderStyle": "black",
+    "list": [
+      { "pagePath": "pages/home/home", "text": "首页" },
+      { "pagePath": "pages/shelf/shelf", "text": "书架" },
+      { "pagePath": "pages/playlists/playlists", "text": "书单" },
+      { "pagePath": "pages/mine/mine", "text": "我的" }
+    ]
+  },
+  "requiredBackgroundModes": ["audio"],
+  "style": "v2",
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}

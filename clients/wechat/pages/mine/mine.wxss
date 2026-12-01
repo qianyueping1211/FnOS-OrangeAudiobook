@@ -1,0 +1,4 @@
+.user { display: flex; align-items: center; padding: 32rpx; }
+.ava { width: 112rpx; height: 112rpx; border-radius: 50%; background: var(--orange); color: #fff; font-size: 48rpx; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-right: 28rpx; flex-shrink: 0; }
+.group { margin: 0 32rpx 28rpx; border-radius: 24rpx; overflow: hidden; }
+.foot { text-align: center; padding: 24rpx; }

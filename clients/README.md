@@ -6,6 +6,7 @@
 |---|---|---|---|
 | iOS | [`ios/`](ios/) | 可用 | Releases 中标签为 `ios-build-N` 的未签名 IPA |
 | Android | `android/` | 计划中 | 标签 `android-build-N` |
+| 微信小程序 | [`wechat/`](wechat/) | 首版（未经真机验证） | 微信开发者工具导入目录，个人主体用体验版 |
 | 鸿蒙 | [`harmony/`](harmony/) | 可用 | HarmonyOS 5.0+ (API 12+)，包名 `com.fnos.orangeaudiobook` |
 
 ## 约定

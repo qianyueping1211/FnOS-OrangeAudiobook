@@ -1,0 +1,10 @@
+<view class="wrap">
+  <view class="cover">
+    <image wx:if="{{cover}}" class="img" src="{{cover}}" mode="aspectFill" lazy-load />
+    <view wx:else class="img ph">书</view>
+    <view wx:if="{{badge}}" class="badge">{{badge}}</view>
+    <view wx:if="{{online}}" class="online">在线</view>
+  </view>
+  <view class="t ellipsis2">{{title}}</view>
+  <view wx:if="{{sub}}" class="s ellipsis">{{sub}}</view>
+</view>

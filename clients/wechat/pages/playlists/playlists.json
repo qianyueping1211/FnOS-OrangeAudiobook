@@ -1,0 +1,5 @@
+{
+  "navigationBarTitleText": "书单",
+  "enablePullDownRefresh": true,
+  "usingComponents": { "mini-player": "/components/mini-player/mini-player" }
+}
