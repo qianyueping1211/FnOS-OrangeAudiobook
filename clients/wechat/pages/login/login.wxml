@@ -5,5 +5,4 @@
   <input class="input" placeholder="用户名" value="{{username}}" data-k="username" bindinput="onInput" />
   <input class="input" placeholder="密码" password value="{{password}}" data-k="password" bindinput="onInput" bindconfirm="submit" />
   <button class="btn" loading="{{busy}}" disabled="{{busy}}" bindtap="submit">登录</button>
-  <view class="sub note">小程序只能访问已备案、HTTPS、443 端口的域名，并且需要先在小程序后台把该域名加入 request / downloadFile 合法域名。</view>
 </view>
