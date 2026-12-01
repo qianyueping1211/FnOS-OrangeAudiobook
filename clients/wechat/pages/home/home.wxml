@@ -16,10 +16,10 @@
 </view>
 
 <view class="quick">
-  <view class="q" bindtap="toShelf"><view class="qi c1">📚</view><text>书架</text></view>
-  <view class="q" bindtap="toFav"><view class="qi c2">❤️</view><text>收藏</text></view>
-  <view class="q" bindtap="toHistory"><view class="qi c3">🕘</view><text>最近</text></view>
-  <view class="q" bindtap="toPlaylists"><view class="qi c4">🎵</view><text>书单</text></view>
+  <view class="q" bindtap="toShelf"><view class="qi"><image class="qimg" src="/images/home/shelf.png" mode="aspectFit" /></view><text>书架</text></view>
+  <view class="q" bindtap="toFav"><view class="qi"><image class="qimg" src="/images/home/heart.png" mode="aspectFit" /></view><text>收藏</text></view>
+  <view class="q" bindtap="toHistory"><view class="qi"><image class="qimg" src="/images/home/clock.png" mode="aspectFit" /></view><text>最近</text></view>
+  <view class="q" bindtap="toPlaylists"><view class="qi"><image class="qimg" src="/images/home/list.png" mode="aspectFit" /></view><text>书单</text></view>
 </view>
 
 <view wx:if="{{loading && !latest.length}}" class="empty">加载中…</view>

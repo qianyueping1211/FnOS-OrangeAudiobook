@@ -13,5 +13,5 @@
 .play { width: 80rpx; height: 80rpx; border-radius: 50%; background: #fff; color: #ea580c; display: flex; align-items: center; justify-content: center; font-size: 36rpx; flex-shrink: 0; margin-left: 24rpx; }
 .quick { display: flex; justify-content: space-around; padding: 36rpx 16rpx 8rpx; }
 .q { display: flex; flex-direction: column; align-items: center; font-size: 24rpx; }
-.qi { width: 104rpx; height: 104rpx; border-radius: 32rpx; display: flex; align-items: center; justify-content: center; font-size: 46rpx; margin-bottom: 12rpx; }
-.c1 { background: #ffedd5; } .c2 { background: #fee2e2; } .c3 { background: #e0f2fe; } .c4 { background: #ede9fe; }
+.qi { width: 104rpx; height: 104rpx; border-radius: 32rpx; display: flex; align-items: center; justify-content: center; margin-bottom: 12rpx; background: rgba(249,115,22,.10); }
+.qimg { width: 52rpx; height: 52rpx; }
