@@ -422,12 +422,143 @@ fn center_call(route: &str, payload: &Value) -> Result<Value> {
         "无法连接飞牛应用中心"
     );
     let response: Value = serde_json::from_slice(&output.stdout)?;
-    ensure!(
-        response["code"] == 0,
-        "飞牛应用中心拒绝请求：{}",
-        response["code"]
-    );
+    let code = response["code"]
+        .as_i64()
+        .context("飞牛应用中心未返回状态码")?;
+    if code != 0 {
+        let message: String = response["msg"]
+            .as_str()
+            .unwrap_or_default()
+            .chars()
+            .take(400)
+            .collect();
+        return Err(CenterError { code, message }.into());
+    }
     Ok(response["data"].clone())
+}
+
+/// fnOS 1.2.1202 drops an update whose package confirmation is missing or stale and
+/// answers 10900; nothing is installed in that case.
+const VERIFICATION_EXPIRED: i64 = 10900;
+
+/// A definite answer from the App Center (as opposed to a connection failure).
+#[derive(Debug)]
+struct CenterError {
+    code: i64,
+    message: String,
+}
+
+impl std::fmt::Display for CenterError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.code == VERIFICATION_EXPIRED {
+            return write!(
+                f,
+                "飞牛应用中心错误 10900：安装包校验已过期，飞牛要求重新确认；请稍后重试，或在应用中心手动安装一次"
+            );
+        }
+        if self.message.is_empty() {
+            write!(f, "飞牛应用中心拒绝请求：{}", self.code)
+        } else {
+            write!(f, "飞牛应用中心拒绝请求：{}（{}）", self.code, self.message)
+        }
+    }
+}
+
+impl std::error::Error for CenterError {}
+
+fn center_code(error: &anyhow::Error) -> Option<i64> {
+    error.downcast_ref::<CenterError>().map(|error| error.code)
+}
+
+fn verification_text(status: &str) -> &str {
+    match status {
+        "unsigned" => "未签名",
+        "invalid" => "签名未通过平台校验",
+        "unavailable" => "暂时无法校验签名",
+        other => other,
+    }
+}
+
+/// Build systemParameters for one submission from an update/info answer.
+///
+/// Since fnOS 1.2.1202 update/info reports packageVerification
+/// {status: verified|unsigned|invalid|unavailable, reason, fingerprint}. A package that is
+/// not verified is only accepted with signatureConfirmation set to that fingerprint, which
+/// is what the web App Center sends after "继续安装". The administrator has asked for this
+/// update and the package already passed the release SHA-256, identity, version and inner
+/// checksum checks. Returns the parameters and, when a confirmation was added, its status.
+fn system_parameters(details: &Value) -> Result<(Value, Option<String>)> {
+    let volume = details["wizardInfo"]["installedVolumeID"]
+        .as_u64()
+        .filter(|v| *v > 0)
+        .context("无法确认原安装卷")?;
+    ensure!(
+        details["wizardInfo"]["hasWizard"] != true,
+        "此版本需要填写升级向导，请在应用中心安装"
+    );
+    let mut system = json!({ "agreedToProtocol": true, "installVolumeID": volume, "dataVolumeId": volume, "immediateStart": true });
+    let verification = &details["packageVerification"];
+    let status = verification["status"].as_str().unwrap_or_default();
+    if verification.is_object() && !status.is_empty() && status != "verified" {
+        let fingerprint = verification["fingerprint"]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .with_context(|| {
+                format!(
+                    "飞牛未返回安装包确认信息（{}），请在应用中心手动安装",
+                    verification_text(status)
+                )
+            })?;
+        system["signatureConfirmation"] = json!(fingerprint);
+        return Ok((system, Some(status.to_owned())));
+    }
+    Ok((system, None))
+}
+
+fn confirmed_system_parameters(payload: &Value, info: &mut InstallStatus) -> Result<Value> {
+    let details = center_call("/rpc/v1/update/info", payload)?;
+    let (system, confirmed) = system_parameters(&details)?;
+    if let Some(status) = confirmed {
+        info.message = format!("安装包{}，已按飞牛要求确认", verification_text(&status));
+        save_status(info)?;
+    }
+    Ok(system)
+}
+
+/// Submit the update task, refreshing the package confirmation when fnOS answers 10900.
+/// Only a connection failure leaves the outcome unknown; a coded refusal means no task.
+fn submit_update(payload: &Value, info: &mut InstallStatus) -> Result<Value> {
+    for attempt in 1..=3 {
+        let mut request = payload.clone();
+        request["systemParameters"] = confirmed_system_parameters(payload, info)?;
+        request["customParameters"] = json!([]);
+        info.state = "installing".to_owned();
+        info.progress = info.progress.max(55);
+        // From this point a connection failure must not cause a duplicate install.
+        info.outcome_unknown = true;
+        save_status(info)?;
+        match center_call("/rpc/v1/update/task", &request) {
+            Ok(submitted) => {
+                let task_id = submitted["taskId"].clone();
+                ensure!(
+                    task_id.as_str().is_some_and(|id| !id.is_empty())
+                        || task_id.as_u64().is_some_and(|id| id > 0),
+                    "升级提交结果未确认，请勿重复提交"
+                );
+                return Ok(task_id);
+            }
+            Err(error) if center_code(&error).is_some() => {
+                info.outcome_unknown = false;
+                save_status(info)?;
+                if center_code(&error) != Some(VERIFICATION_EXPIRED) || attempt == 3 {
+                    return Err(error);
+                }
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+    unreachable!("the submission loop always returns")
 }
 
 async fn apply_release(request: &InstallRequest, info: &mut InstallStatus) -> Result<()> {
@@ -490,33 +621,15 @@ async fn apply_release(request: &InstallRequest, info: &mut InstallStatus) -> Re
     let package_type = staged_info["packageType"]
         .as_str()
         .context("更新包类型缺失")?;
-    let mut payload = json!({ "appName": APP, "updateVersion": request.version, "packageType": package_type, "language": "zh-CN" });
-    let details = center_call("/rpc/v1/update/info", &payload)?;
-    let volume = details["wizardInfo"]["installedVolumeID"]
-        .as_u64()
-        .filter(|v| *v > 0)
-        .context("无法确认原安装卷")?;
-    ensure!(
-        details["wizardInfo"]["hasWizard"] != true,
-        "此版本需要填写升级向导，请在应用中心安装"
-    );
-    payload["systemParameters"] = json!({ "agreedToProtocol": true, "installVolumeID": volume, "dataVolumeId": volume, "immediateStart": true });
-    payload["customParameters"] = json!([]);
-    info.state = "installing".to_owned();
+    let payload = json!({ "appName": APP, "updateVersion": request.version, "packageType": package_type, "language": "zh-CN" });
     info.message = "飞牛正在安装更新".to_owned();
     info.progress = 55;
-    // From this point a connection failure must not cause a duplicate install.
-    info.outcome_unknown = true;
+    let mut task_id = submit_update(&payload, info)?;
+    info.message = "飞牛正在安装更新".to_owned();
     save_status(info)?;
-    let submitted = center_call("/rpc/v1/update/task", &payload)?;
-    let task_id = submitted["taskId"].clone();
-    ensure!(
-        task_id.as_str().is_some_and(|id| !id.is_empty())
-            || task_id.as_u64().is_some_and(|id| id > 0),
-        "升级提交结果未确认，请勿重复提交"
-    );
     let deadline = std::time::Instant::now() + Duration::from_secs(900);
     let mut outage = None;
+    let mut resubmitted = false;
     loop {
         ensure!(
             std::time::Instant::now() < deadline,
@@ -537,6 +650,21 @@ async fn apply_release(request: &InstallRequest, info: &mut InstallStatus) -> Re
                 );
             }
             Err(_) if installed_version() == request.version => break,
+            // fnOS dropped the task because the package confirmation was not accepted;
+            // nothing was installed, so confirm afresh once.
+            Err(error) if center_code(&error) == Some(VERIFICATION_EXPIRED) => {
+                info.outcome_unknown = false;
+                save_status(info)?;
+                if resubmitted {
+                    return Err(error);
+                }
+                resubmitted = true;
+                outage = None;
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                task_id = submit_update(&payload, info)?;
+                continue;
+            }
+            Err(error) if center_code(&error).is_some() => return Err(error),
             Err(_) => {
                 let since = outage.get_or_insert_with(std::time::Instant::now);
                 ensure!(
@@ -546,6 +674,11 @@ async fn apply_release(request: &InstallRequest, info: &mut InstallStatus) -> Re
             }
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    if installed_version() != request.version {
+        // The task has finished and nothing newer is installed: the outcome is known.
+        info.outcome_unknown = false;
+        save_status(info)?;
     }
     ensure!(
         installed_version() == request.version,
@@ -700,6 +833,72 @@ mod tests {
         let mut bad = release();
         bad["assets"].as_array_mut().unwrap().pop();
         assert!(parse_release(&bad).is_err());
+    }
+
+    fn details(verification: Value) -> Value {
+        json!({ "wizardInfo": { "installedVolumeID": 1, "hasWizard": false }, "packageVerification": verification })
+    }
+
+    #[test]
+    fn verified_or_legacy_packages_are_submitted_without_confirmation() {
+        let (system, confirmed) = system_parameters(&details(
+            json!({ "status": "verified", "fingerprint": "abc" }),
+        ))
+        .unwrap();
+        assert!(system.get("signatureConfirmation").is_none());
+        assert!(confirmed.is_none());
+        let legacy = json!({ "wizardInfo": { "installedVolumeID": 3 } });
+        let (system, confirmed) = system_parameters(&legacy).unwrap();
+        assert_eq!(system["installVolumeID"], 3);
+        assert!(system.get("signatureConfirmation").is_none());
+        assert!(confirmed.is_none());
+    }
+
+    #[test]
+    fn unverified_packages_are_confirmed_with_their_fingerprint() {
+        for status in ["unsigned", "invalid", "unavailable"] {
+            let (system, confirmed) = system_parameters(&details(
+                json!({ "status": status, "reason": "x", "fingerprint": format!("fp-{status}") }),
+            ))
+            .unwrap();
+            assert_eq!(system["signatureConfirmation"], format!("fp-{status}"));
+            assert_eq!(confirmed.as_deref(), Some(status));
+        }
+        assert!(system_parameters(&details(json!({ "status": "unsigned" }))).is_err());
+        assert!(
+            system_parameters(&details(json!({ "status": "unsigned", "fingerprint": "" })))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn wizard_or_unknown_volume_is_refused() {
+        assert!(system_parameters(&json!({ "wizardInfo": { "installedVolumeID": 0 } })).is_err());
+        assert!(
+            system_parameters(
+                &json!({ "wizardInfo": { "installedVolumeID": 1, "hasWizard": true } })
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn verification_expiry_is_a_coded_answer_explained_in_chinese() {
+        let error: anyhow::Error = CenterError {
+            code: VERIFICATION_EXPIRED,
+            message: String::new(),
+        }
+        .into();
+        assert_eq!(center_code(&error), Some(VERIFICATION_EXPIRED));
+        assert!(error.to_string().contains("10900"));
+        assert!(error.to_string().contains("重新确认"));
+        assert_eq!(center_code(&anyhow::anyhow!("无法连接飞牛应用中心")), None);
+        let other: anyhow::Error = CenterError {
+            code: 10030,
+            message: "busy".into(),
+        }
+        .into();
+        assert_eq!(other.to_string(), "飞牛应用中心拒绝请求：10030（busy）");
     }
 
     #[test]
