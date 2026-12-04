@@ -59,3 +59,12 @@ Thumbs.db
 
 # Docker
 docker-compose.override.yml
+
+# fnOS developer signing material and package output (never commit)
+*.key
+*.pem
+*.csr
+developer.crt
+certs/
+dist/
+*.fpk

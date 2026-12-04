@@ -10,3 +10,6 @@
 *.toml linguist-language=TOML
 *.md linguist-language=Markdown
 *.json linguist-language=JSON
+
+# Bundled fnpack must stay byte-identical (SHA256 pinned in tools/fnpack.sha256)
+tools/fnpack-* binary

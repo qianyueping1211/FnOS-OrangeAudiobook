@@ -1,75 +1,51 @@
 name: Setup fnpack
-description: Download and cache the official fnpack CLI.
+description: Verify and activate the fnpack CLI bundled in tools/ (SHA256 pinned in tools/fnpack.sha256).
 
 inputs:
   version:
-    description: fnpack version to install.
+    description: fnpack version bundled as tools/fnpack-<version>-linux-amd64.
     required: false
-    default: "1.2.3"
+    default: "1.3.4"
+  require-signing:
+    description: Fail unless this fnpack build supports developer-certificate signing.
+    required: false
+    default: "true"
 
 outputs:
   path:
-    description: Path to the installed fnpack executable.
-    value: ${{ steps.resolve.outputs.bin }}
+    description: Path to the verified fnpack executable.
+    value: ${{ steps.activate.outputs.bin }}
 
 runs:
   using: composite
   steps:
-    - name: Resolve fnpack download
-      id: resolve
+    - name: Verify and activate bundled fnpack
+      id: activate
       shell: bash
+      env:
+        FNPACK_VERSION: ${{ inputs.version }}
+        REQUIRE_SIGNING: ${{ inputs.require-signing }}
       run: |
         set -euo pipefail
+        if [ "${RUNNER_OS}-${RUNNER_ARCH}" != "Linux-X64" ]; then
+          echo "::error::Only the bundled linux-amd64 fnpack is available (runner: ${RUNNER_OS}-${RUNNER_ARCH})."
+          exit 1
+        fi
+        name="fnpack-${FNPACK_VERSION}-linux-amd64"
+        tools="$GITHUB_WORKSPACE/tools"
+        test -f "$tools/$name" || { echo "::error::Missing tools/$name"; exit 1; }
+        grep -q "  $name\$" "$tools/fnpack.sha256" || { echo "::error::tools/fnpack.sha256 has no entry for $name"; exit 1; }
+        # 校验失败说明 fnpack 被替换或损坏，立即停止。
+        ( cd "$tools" && grep "  $name\$" fnpack.sha256 | sha256sum -c - )
 
-        case "${RUNNER_OS}-${RUNNER_ARCH}" in
-          Linux-X64)
-            suffix="linux-amd64"
-            ;;
-          Linux-ARM64)
-            suffix="linux-arm"
-            ;;
-          macOS-X64)
-            suffix="darwin-amd64"
-            ;;
-          macOS-ARM64)
-            suffix="darwin-arm64"
-            ;;
-          *)
-            echo "::error::Unsupported fnpack runner: ${RUNNER_OS}-${RUNNER_ARCH}"
-            exit 1
-            ;;
-        esac
+        install_dir="$RUNNER_TEMP/fnpack"
+        mkdir -p "$install_dir"
+        install -m 755 "$tools/$name" "$install_dir/fnpack"
+        echo "$install_dir" >> "$GITHUB_PATH"
+        echo "bin=$install_dir/fnpack" >> "$GITHUB_OUTPUT"
 
-        version="${{ inputs.version }}"
-        install_dir="$HOME/.cache/fnpack/${version}/${suffix}"
-        bin="${install_dir}/fnpack"
-        url="https://static2.fnnas.com/fnpack/fnpack-${version}-${suffix}"
-
-        echo "suffix=${suffix}" >> "$GITHUB_OUTPUT"
-        echo "install_dir=${install_dir}" >> "$GITHUB_OUTPUT"
-        echo "bin=${bin}" >> "$GITHUB_OUTPUT"
-        echo "url=${url}" >> "$GITHUB_OUTPUT"
-        echo "cache_key=fnpack-${version}-${suffix}" >> "$GITHUB_OUTPUT"
-
-    - name: Cache fnpack
-      id: cache
-      uses: actions/cache@v6
-      with:
-        path: ${{ steps.resolve.outputs.install_dir }}
-        key: ${{ steps.resolve.outputs.cache_key }}
-
-    - name: Download fnpack
-      if: steps.cache.outputs.cache-hit != 'true'
-      shell: bash
-      run: |
-        set -euo pipefail
-        mkdir -p "${{ steps.resolve.outputs.install_dir }}"
-        curl -fL --retry 3 --retry-delay 2 "${{ steps.resolve.outputs.url }}" -o "${{ steps.resolve.outputs.bin }}"
-
-    - name: Activate fnpack
-      shell: bash
-      run: |
-        set -euo pipefail
-        chmod +x "${{ steps.resolve.outputs.bin }}"
-        echo "${{ steps.resolve.outputs.install_dir }}" >> "$GITHUB_PATH"
-        "${{ steps.resolve.outputs.bin }}" --help >/dev/null
+        "$install_dir/fnpack" --help | grep -F "Version ${FNPACK_VERSION}"
+        if [ "$REQUIRE_SIGNING" = "true" ] && ! "$install_dir/fnpack" build --help 2>&1 | grep -q -- '--cert'; then
+          echo "::error::This fnpack version cannot sign packages (no --cert option on 'fnpack build')."
+          exit 1
+        fi

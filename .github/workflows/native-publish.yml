@@ -20,6 +20,7 @@ on:
       - '.github/workflows/native-publish.yml'
       - '.github/workflows/quality.yml'
       - '.github/scripts/**'
+      - 'tools/**'
       # 发布说明直接从这一段抽取，改了它就得重新出包，否则 tag 上的说明是旧的。
       - 'CHANGELOG.md'
     tags:
@@ -30,7 +31,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  FNPACK_VERSION: "1.2.3"
+  # fnpack 1.3.x 支持开发者证书签名；程序随仓库放在 tools/，SHA256 锁定在 tools/fnpack.sha256。
+  FNPACK_VERSION: "1.3.4"
   FFMPEG_BUILD_VERSION: "8.1.2-2"
   TING_PLUGIN_STORE_VERSION: "2.0.4"
 
@@ -218,7 +220,7 @@ jobs:
       - name: Install backend build dependencies
         run: |
           apt-get update
-          apt-get install -y --no-install-recommends cmake clang binutils sudo curl util-linux zstd
+          apt-get install -y --no-install-recommends cmake clang binutils sudo curl util-linux zstd openssl
           rustup target add ${{ matrix.target }}
           getconf GNU_LIBC_VERSION
 
@@ -370,8 +372,16 @@ jobs:
         with:
           version: ${{ env.FNPACK_VERSION }}
 
-      - name: Build FPK
+      - name: Build signed FPK
+        env:
+          FNPACK_SIGNING_KEY: ${{ secrets.FNPACK_SIGNING_KEY }}
+          FNPACK_SIGNING_CERT: ${{ secrets.FNPACK_SIGNING_CERT }}
         run: |
+          set -euo pipefail
+          if [ -z "$FNPACK_SIGNING_KEY" ] || [ -z "$FNPACK_SIGNING_CERT" ]; then
+            echo "::error::缺少 FNPACK_SIGNING_KEY / FNPACK_SIGNING_CERT，请在仓库 Settings → Secrets and variables → Actions 中配置飞牛开发者私钥和证书。"
+            exit 1
+          fi
           VERSION="${{ env.VERSION }}"
           TARGET="${{ steps.release_context.outputs.target }}"
 
@@ -397,8 +407,32 @@ jobs:
           # 在 version 行之后插入 platform 行
           sed -i "/^version[[:space:]]*=/a platform = ${{ matrix.arch }}" .github/ting-reader-fpk-native/manifest
 
-          # fnpack 打包 (用目前中文版的)
-          fnpack build --directory .github/ting-reader-fpk-native
+          # 生命周期脚本必须可执行，否则应用中心查询 cmd/main 会返回 126，服务运行中也显示为未启动。
+          chmod 755 .github/ting-reader-fpk-native/cmd/*
+
+          # 私钥只写入仅当前用户可读的临时目录，结束后立即删除；不输出内容。
+          SIGN_DIR="$(mktemp -d)"
+          trap 'rm -rf "$SIGN_DIR"' EXIT
+          ( umask 077
+            printf '%s\n' "$FNPACK_SIGNING_KEY"  > "$SIGN_DIR/developer.key"
+            printf '%s\n' "$FNPACK_SIGNING_CERT" > "$SIGN_DIR/developer.crt" )
+          openssl x509 -in "$SIGN_DIR/developer.crt" -noout -subject -issuer -enddate
+          if ! openssl x509 -in "$SIGN_DIR/developer.crt" -noout -checkend 0 >/dev/null; then
+            echo "::error::飞牛开发者证书已过期，请在开发者中心重新签发并更新 FNPACK_SIGNING_CERT。"
+            exit 1
+          fi
+          if ! openssl x509 -in "$SIGN_DIR/developer.crt" -noout -checkend 2592000 >/dev/null; then
+            echo "::warning::飞牛开发者证书将在 30 天内到期，请尽快续签。"
+          fi
+          if [ "$(openssl x509 -in "$SIGN_DIR/developer.crt" -noout -pubkey | openssl sha256)" != \
+               "$(openssl pkey -in "$SIGN_DIR/developer.key" -pubout | openssl sha256)" ]; then
+            echo "::error::FNPACK_SIGNING_KEY 与 FNPACK_SIGNING_CERT 不是同一对私钥和证书。"
+            exit 1
+          fi
+
+          # fnpack 打包并用开发者证书签名
+          fnpack build --directory .github/ting-reader-fpk-native \
+            --key "$SIGN_DIR/developer.key" --cert "$SIGN_DIR/developer.crt"
           mv ting-reader.fpk "$FN_OUTPUT"
 
 
@@ -412,6 +446,23 @@ jobs:
           fi
           for package in "$@"; do
             .github/ting-reader-fpk-native/app/server/ting-reader-updater --verify "$package" "$VERSION"
+            members="$(tar tzf "$package" | sed 's#^\./##')"
+            for required in META-INF/signature.json META-INF/checksums.json META-INF/developer.crt; do
+              if ! grep -qx "$required" <<<"$members"; then
+                echo "::error::$package 未签名：缺少 $required"
+                exit 1
+              fi
+            done
+            tar tzvf "$package" | awk '$NF ~ /^(\.\/)?cmd\/[^\/]+$/' > "$RUNNER_TEMP/fpk-cmd-modes.txt"
+            if ! grep -Eq '[[:space:]](\./)?cmd/main$' "$RUNNER_TEMP/fpk-cmd-modes.txt"; then
+              echo "::error::$package 缺少 cmd/main"
+              exit 1
+            fi
+            if grep -v '^-rwx' "$RUNNER_TEMP/fpk-cmd-modes.txt"; then
+              echo "::error::$package 中上面的生命周期脚本不可执行"
+              exit 1
+            fi
+            echo "$package: developer signature and executable cmd scripts verified."
           done
           python3 - <<'PY'
           import io, tarfile
