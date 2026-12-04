@@ -32,6 +32,7 @@ concurrency:
 
 env:
   # fnpack 1.3.x 支持开发者证书签名；程序随仓库放在 tools/，SHA256 锁定在 tools/fnpack.sha256。
+  # 签名使用仓库 Secrets：FNPACK_SIGNING_KEY（developer.key 全文）、FNPACK_SIGNING_CERT（developer.crt 全文）。
   FNPACK_VERSION: "1.3.4"
   FFMPEG_BUILD_VERSION: "8.1.2-2"
   TING_PLUGIN_STORE_VERSION: "2.0.4"
