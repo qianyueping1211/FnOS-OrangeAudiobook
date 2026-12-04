@@ -1,0 +1,45 @@
+name: Signing secrets check
+# 只检查 FNPACK_SIGNING_KEY / FNPACK_SIGNING_CERT 能否完成 fnpack 签名；不发布任何内容。
+on:
+  push:
+    branches: [signing-check]
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup-fnpack
+        with:
+          version: "1.3.4"
+      - name: Check key, certificate and test signing
+        env:
+          FNPACK_SIGNING_KEY: ${{ secrets.FNPACK_SIGNING_KEY }}
+          FNPACK_SIGNING_CERT: ${{ secrets.FNPACK_SIGNING_CERT }}
+        run: |
+          set -euo pipefail
+          [ -n "$FNPACK_SIGNING_KEY" ] || { echo "::error::FNPACK_SIGNING_KEY 为空"; exit 1; }
+          [ -n "$FNPACK_SIGNING_CERT" ] || { echo "::error::FNPACK_SIGNING_CERT 为空"; exit 1; }
+          d="$(mktemp -d)"; trap 'rm -rf "$d"' EXIT
+          ( umask 077
+            printf '%s\n' "$FNPACK_SIGNING_KEY"  > "$d/developer.key"
+            printf '%s\n' "$FNPACK_SIGNING_CERT" > "$d/developer.crt" )
+          echo "== 证书"
+          openssl x509 -in "$d/developer.crt" -noout -subject -issuer -enddate || { echo "::error::证书读取失败"; exit 1; }
+          openssl x509 -in "$d/developer.crt" -noout -checkend 0 >/dev/null || { echo "::error::证书已过期"; exit 1; }
+          echo "== 私钥"
+          openssl pkey -in "$d/developer.key" -noout -passin pass: 2>"$d/err" || { echo "::error::私钥读取失败（可能不是 PEM 私钥，或带有密码）"; sed 's/^/openssl: /' "$d/err" | head -3; exit 1; }
+          openssl pkey -in "$d/developer.key" -noout -text -passin pass: | head -1
+          echo "== 配对"
+          [ "$(openssl x509 -in "$d/developer.crt" -noout -pubkey | openssl sha256)" = "$(openssl pkey -in "$d/developer.key" -pubout -passin pass: | openssl sha256)" ] \
+            || { echo "::error::私钥与证书不是同一对"; exit 1; }
+          echo "私钥与证书配对正确"
+          echo "== fnpack 测试签名（不发布）"
+          out="$(mktemp -d)"; cp -a .github/ting-reader-fpk-native "$out/pkg"; chmod 755 "$out/pkg/cmd/"*
+          ( cd "$out" && fnpack build --directory pkg --key "$d/developer.key" --cert "$d/developer.crt" )
+          tar tzf "$out/ting-reader.fpk" | grep '^META-INF/'
+          for f in META-INF/signature.json META-INF/checksums.json META-INF/developer.crt; do
+            tar tzf "$out/ting-reader.fpk" | grep -qx "$f" || { echo "::error::测试包缺少 $f"; exit 1; }
+          done
+          echo "签名检查全部通过"
