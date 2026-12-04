@@ -425,8 +425,12 @@ jobs:
           if ! openssl x509 -in "$SIGN_DIR/developer.crt" -noout -checkend 2592000 >/dev/null; then
             echo "::warning::飞牛开发者证书将在 30 天内到期，请尽快续签。"
           fi
+          if ! openssl pkey -in "$SIGN_DIR/developer.key" -noout -passin pass: 2>/dev/null; then
+            echo "::error::FNPACK_SIGNING_KEY 读取失败：应为未加密的 PEM 私钥（-----BEGIN ... PRIVATE KEY----- 开头）。"
+            exit 1
+          fi
           if [ "$(openssl x509 -in "$SIGN_DIR/developer.crt" -noout -pubkey | openssl sha256)" != \
-               "$(openssl pkey -in "$SIGN_DIR/developer.key" -pubout | openssl sha256)" ]; then
+               "$(openssl pkey -in "$SIGN_DIR/developer.key" -pubout -passin pass: | openssl sha256)" ]; then
             echo "::error::FNPACK_SIGNING_KEY 与 FNPACK_SIGNING_CERT 不是同一对私钥和证书。"
             exit 1
           fi
