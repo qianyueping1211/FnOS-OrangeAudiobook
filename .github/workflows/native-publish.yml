@@ -414,8 +414,47 @@ jobs:
           SIGN_DIR="$(mktemp -d)"
           trap 'rm -rf "$SIGN_DIR"' EXIT
           ( umask 077
-            printf '%s\n' "$FNPACK_SIGNING_KEY"  > "$SIGN_DIR/developer.key"
-            printf '%s\n' "$FNPACK_SIGNING_CERT" > "$SIGN_DIR/developer.crt" )
+            # 去掉 BOM 和 Windows 换行，兼容从记事本等编辑器复制的内容。
+            printf '%s\n' "$FNPACK_SIGNING_KEY"  | sed -e '1s/^\xEF\xBB\xBF//' -e 's/\r$//' > "$SIGN_DIR/key.in"
+            printf '%s\n' "$FNPACK_SIGNING_CERT" | sed -e '1s/^\xEF\xBB\xBF//' -e 's/\r$//' > "$SIGN_DIR/crt.in" )
+          # 只输出 PEM 类型名（空格换成下划线，避免被 Secrets 打码），不输出任何密钥内容。
+          pem_labels() { grep -o '^-----BEGIN [A-Z0-9 ]*-----' "$1" | sed 's/-----BEGIN \(.*\)-----/\1/; s/ /_/g' | paste -sd, -; }
+          echo "FNPACK_SIGNING_KEY  PEM types: $(pem_labels "$SIGN_DIR/key.in" || true) (lines: $(wc -l < "$SIGN_DIR/key.in"))"
+          echo "FNPACK_SIGNING_CERT PEM types: $(pem_labels "$SIGN_DIR/crt.in" || true) (lines: $(wc -l < "$SIGN_DIR/crt.in"))"
+          if grep -q 'PRIVATE KEY-----' "$SIGN_DIR/crt.in" && grep -q 'CERTIFICATE-----' "$SIGN_DIR/key.in"; then
+            echo "::error::FNPACK_SIGNING_KEY 和 FNPACK_SIGNING_CERT 填反了：证书栏里是私钥，私钥栏里是证书。"
+            exit 1
+          fi
+          if grep -q 'PRIVATE KEY-----' "$SIGN_DIR/crt.in"; then
+            echo "::error::FNPACK_SIGNING_CERT 里填的是私钥，请改为 developer.crt 的全部内容。"
+            exit 1
+          fi
+          ( umask 077
+            # 证书：PEM 直接使用；没有 BEGIN 头时按 base64 编码的 DER 证书转换。
+            if grep -q '^-----BEGIN CERTIFICATE-----' "$SIGN_DIR/crt.in"; then
+              openssl x509 -in "$SIGN_DIR/crt.in" -out "$SIGN_DIR/developer.crt"
+            elif ! grep -q '^-----BEGIN' "$SIGN_DIR/crt.in" && tr -d ' \n' < "$SIGN_DIR/crt.in" | base64 -d > "$SIGN_DIR/crt.der" 2>/dev/null; then
+              openssl x509 -inform DER -in "$SIGN_DIR/crt.der" -out "$SIGN_DIR/developer.crt"
+              echo "::notice::FNPACK_SIGNING_CERT 是 base64 编码的 DER 证书，已转换为 PEM。"
+            else
+              echo "::error::无法识别 FNPACK_SIGNING_CERT：应以 -----BEGIN CERTIFICATE----- 开头、-----END CERTIFICATE----- 结尾，请用文本编辑器打开 developer.crt 复制全部内容重新填写。"
+              exit 1
+            fi
+            # 私钥：PEM 直接使用；没有 BEGIN 头时按 base64 编码的 DER 私钥转换。
+            if grep -q '^-----BEGIN .*PRIVATE KEY-----' "$SIGN_DIR/key.in"; then
+              cp "$SIGN_DIR/key.in" "$SIGN_DIR/developer.key"
+            elif ! grep -q '^-----BEGIN' "$SIGN_DIR/key.in" && tr -d ' \n' < "$SIGN_DIR/key.in" | base64 -d > "$SIGN_DIR/key.der" 2>/dev/null \
+                 && openssl pkey -inform DER -in "$SIGN_DIR/key.der" -out "$SIGN_DIR/developer.key" 2>/dev/null; then
+              echo "::notice::FNPACK_SIGNING_KEY 是 base64 编码的 DER 私钥，已转换为 PEM。"
+            else
+              echo "::error::无法识别 FNPACK_SIGNING_KEY：应以 -----BEGIN ... PRIVATE KEY----- 开头，请用文本编辑器打开 developer.key 复制全部内容重新填写。"
+              exit 1
+            fi
+            if grep -q 'ENCRYPTED' "$SIGN_DIR/developer.key"; then
+              echo "::error::FNPACK_SIGNING_KEY 是加密私钥，fnpack 需要未加密的 developer.key。"
+              exit 1
+            fi
+            rm -f "$SIGN_DIR/key.in" "$SIGN_DIR/crt.in" "$SIGN_DIR/key.der" "$SIGN_DIR/crt.der" )
           openssl x509 -in "$SIGN_DIR/developer.crt" -noout -subject -issuer -enddate
           if ! openssl x509 -in "$SIGN_DIR/developer.crt" -noout -checkend 0 >/dev/null; then
             echo "::error::飞牛开发者证书已过期，请在开发者中心重新签发并更新 FNPACK_SIGNING_CERT。"
