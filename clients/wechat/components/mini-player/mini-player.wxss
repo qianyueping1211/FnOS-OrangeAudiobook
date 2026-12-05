@@ -1,5 +1,5 @@
 @import "../../icons.wxss";
-view { box-sizing: border-box; }
+.bar, .btn, .main, .cover, .fill, .info, .prog, .s, .t { box-sizing: border-box; }
 .bar { position: fixed; left: 24rpx; right: 24rpx; bottom: calc(24rpx + env(safe-area-inset-bottom)); z-index: 50; display: flex; align-items: center; background: rgba(255,255,255,.96); border-radius: 28rpx; padding: 16rpx 20rpx 22rpx; box-shadow: 0 8rpx 30rpx rgba(0,0,0,.18); }
 .cover { width: 84rpx; height: 84rpx; border-radius: 16rpx; margin-right: 20rpx; background: #e5e5ea; flex-shrink: 0; }
 .info { flex: 1; min-width: 0; }

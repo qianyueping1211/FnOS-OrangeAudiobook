@@ -1,4 +1,4 @@
-view { box-sizing: border-box; }
+.wrap, .cover, .badge, .img, .online, .ph, .s, .t { box-sizing: border-box; }
 .wrap { width: 100%; }
 .cover { position: relative; width: 100%; padding-top: 100%; border-radius: 20rpx; overflow: hidden; background: #e5e5ea; box-shadow: 0 4rpx 16rpx rgba(0,0,0,.12); }
 .img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
