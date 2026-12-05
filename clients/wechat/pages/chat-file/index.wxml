@@ -40,15 +40,6 @@
       <text class="retry" data-id="{{f.id}}" bindtap="retry">重试</text>
     </view>
 
-    <scroll-view wx:if="{{f.status === 'ready' && f.pages.length}}" scroll-x class="pgs">
-      <view wx:for="{{f.pages}}" wx:for-item="pg" wx:key="n" class="pg" data-id="{{f.id}}" data-p="{{pg.n}}" bindtap="openPage">
-        <image wx:if="{{pg.src}}" class="pgimg" src="{{pg.src}}" mode="aspectFit" />
-        <view wx:else class="pgph">{{pg.n}}</view>
-      </view>
-      <view wx:if="{{f.pageCount > f.pages.length}}" class="pg more-pg" data-id="{{f.id}}" data-p="1" bindtap="openPage">
-        <view class="pgph">共 {{f.pageCount}} 页</view>
-      </view>
-    </scroll-view>
     <view wx:if="{{f.stale}}" class="note warn">打印设置已更改，预览需要更新</view>
   </view>
   <view wx:if="{{!files.length}}" class="empty">还没有选择文件</view>

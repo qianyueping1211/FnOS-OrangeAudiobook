@@ -15,7 +15,6 @@ const MORE = {
   color_mode: [['默认', ''], ['彩色', 'color'], ['黑白', 'mono']]
 }
 const MAX_FILES = 9
-const THUMBS = 6            // 生成预览后自动下载前几页作缩略图
 const PREVIEW_TIMEOUT = 180000  // Word / PPT 转换可能要几十秒
 
 let seq = 0
@@ -300,11 +299,7 @@ Page({
     this.curId = 0
     if (!this.file(id)) return
     if (!r.ok) return this.upd(id, { status: 'fail', msg: r.msg })
-    const n = Math.min(r.count, THUMBS)
-    const pages = []
-    for (let k = 1; k <= n; k++) pages.push({ n: k, src: '' })
-    this.upd(id, { status: 'ready', token: r.token, pageCount: r.count, sig, pages })
-    this.loadThumbs(id, r.token, n)
+    this.upd(id, { status: 'ready', token: r.token, pageCount: r.count, sig, pages: [] })
   },
 
   // ---- ② 下载并显示预览页 ----
@@ -319,18 +314,7 @@ Page({
       })
     })
   },
-  async loadThumbs(id, token, n) {
-    for (let k = 1; k <= n; k++) {
-      const p = await this.downloadPage(token, k)
-      const f = this.file(id)
-      if (this.gone || !f || f.token !== token) return
-      if (p) {
-        (this.cache[token] = this.cache[token] || {})[k] = p
-        this.upd(id, { ['pages[' + (k - 1) + '].src']: p })
-      }
-    }
-  },
-  // 点缩略图：下载剩余页后用大图预览浏览全部页
+  // 点「预览」图标：下载各页后用大图预览浏览全部页
   async openPage(e) {
     const { id, p } = e.currentTarget.dataset
     const f = this.file(id)
