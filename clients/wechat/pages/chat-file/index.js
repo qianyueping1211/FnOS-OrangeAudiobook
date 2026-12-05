@@ -275,6 +275,19 @@ Page({
     if (d.printer.trim()) form.printer = d.printer.trim()
     return form
   },
+  // wx.uploadFile 发给服务端的文件名取自路径，临时文件名是乱码；先复制成原文件名再上传
+  namedPath(f) {
+    try {
+      const fs = wx.getFileSystemManager()
+      const dir = wx.env.USER_DATA_PATH + '/print_' + f.id
+      try { fs.mkdirSync(dir, true) } catch (e) {}
+      const safe = String(f.name).replace(/[\\/:*?"<>|]/g, '_') || 'file'
+      const dst = dir + '/' + safe
+      try { fs.unlinkSync(dst) } catch (e) {}
+      fs.copyFileSync(f.path, dst)
+      return dst
+    } catch (e) { return f.path }
+  },
   async makePreview(id) {
     const f0 = this.file(id)
     if (!f0) return
@@ -286,7 +299,7 @@ Page({
       this.task = wx.uploadFile({
         url: this.routes().preview,
         header: this.routes().header,
-        filePath: f0.path,
+        filePath: this.namedPath(f0),
         name: 'file',
         formData: this.previewForm(),
         timeout: PREVIEW_TIMEOUT,
