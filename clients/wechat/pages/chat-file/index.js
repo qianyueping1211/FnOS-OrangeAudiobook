@@ -327,7 +327,7 @@ Page({
     if (this.baseReady) await this.baseReady
     if (!this.data.base) return this.upd(id, { status: 'fail', msg: '还没有可用的打印地址，请稍后重试，或在「更多设置」手动填写' })
     const sig = this.sig()
-    this.upd(id, { status: 'previewing', msg: '', token: '', pageCount: 0, pages: [], stale: false })
+    this.upd(id, { status: 'previewing', stage: '文件上传中…', msg: '', token: '', pageCount: 0, pages: [], stale: false })
     this.curId = id
     // ① 上传拿 task_id；服务端还没有 /api/preview/async（404）时退回旧的同步接口 /api/preview
     const send = (url, isAsync) => new Promise(resolve => {
@@ -348,6 +348,9 @@ Page({
         fail: err => resolve({ ok: false, msg: failText(err) }),
         complete: () => { this.task = null }
       })
+      if (this.task && this.task.onProgressUpdate) {
+        this.task.onProgressUpdate(p => { if (isAsync && p && p.progress < 100) this.upd(id, { stage: '文件上传中 ' + p.progress + '%' }) })
+      }
     })
     let up = await send(this.routes().preview, true)
     if (!up.ok && up.status === 404 && this.file(id)) up = await send(this.routes().preview.replace(/\/async$/, ''), false)
@@ -355,6 +358,7 @@ Page({
     if (!this.file(id)) return
     if (!up.ok) return this.upd(id, { status: 'fail', msg: up.msg })
     // ② 每 2 秒查一次进度：pending → done / failed
+    this.upd(id, { stage: '文件上传完成，正在进行格式转换…' })
     const r = up.direct || await this.pollPreview(id, up.taskId)
     if (!r) return
     if (!r.ok) return this.upd(id, { status: 'fail', msg: r.msg })

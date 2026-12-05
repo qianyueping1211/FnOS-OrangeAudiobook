@@ -33,7 +33,8 @@
       </view>
     </view>
 
-    <view wx:if="{{f.status === 'previewing' || f.status === 'new'}}" class="note">正在 NAS 上转换并生成预览…</view>
+    <view wx:if="{{f.status === 'new'}}" class="note">等待上传…</view>
+    <view wx:if="{{f.status === 'previewing'}}" class="note">{{f.stage || '文件上传中…'}}</view>
 
     <view wx:if="{{f.status === 'fail'}}" class="note err">
       <text>{{f.msg}}</text>
