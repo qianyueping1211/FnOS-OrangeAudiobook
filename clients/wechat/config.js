@@ -3,6 +3,6 @@
 // 登录页也可以手动修改，这里只是默认值。
 module.exports = {
   defaultServer: 'https://ting.yueping.cc',
-  // 临时：联调打印链路时先写死令牌；后端 GET /api/print/token 完成后删掉，改回从后端获取（见 pages/chat-file/index.js 的 loadBase）
+  // 备用令牌：正常由听书后端 GET /api/print/token 提供，取不到时才用这个；确认后端稳定后可以删掉
   printToken: 'Jx9EcFEJNkkPxq-yl_6rIqn0UtY5KczB02oxKYFVOwE'
 }

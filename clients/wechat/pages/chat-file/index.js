@@ -115,18 +115,18 @@ Page({
       return
     }
     this.setData({ base: '', urlNote: '正在向听书服务器获取打印令牌…' })
-    // 联调阶段：令牌先用 config.js 里写死的；后端 GET /api/print/token 做好后，把下面注释的取法放开
-    // let info = null
-    // try { info = await api.get('/api/print/token') } catch (e) {}
-    // const token = (info && info.token) || wx.getStorageSync('printToken') || ''
-    // if (info && info.token) wx.setStorageSync('printToken', info.token)
-    const info = null
-    const token = cfg.printToken || ''
+    // 令牌由听书后端保存：GET /api/print/token → {success, token}；取不到时依次用上次缓存、config.js 里的备用令牌
+    let info = null
+    try { info = await api.get('/api/print/token') } catch (e) {}
+    const fromServer = (info && info.token) || ''
+    if (fromServer) wx.setStorageSync('printToken', fromServer)
+    const token = fromServer || wx.getStorageSync('printToken') || cfg.printToken || ''
+    this.tokenFrom = fromServer ? '听书服务器' : (wx.getStorageSync('printToken') ? '本机缓存' : '备用令牌')
     this.token = token
     const url = (info && info.url) || printUrlFrom(api.base())
     if (!url) this.setData({ base: '', urlNote: '无法从登录地址推出打印域名，请在「更多设置」手动填写' })
     else if (!token) this.setData({ base: url, urlNote: '听书服务器还没有设置打印令牌（PRINT_TOKEN），打印可能被拒绝' })
-    else this.setData({ base: url, urlNote: '经打印域名访问，在外面也能用' })
+    else this.setData({ base: url, urlNote: '经打印域名访问（令牌来自' + this.tokenFrom + '）' })
     this.calc()
   },
   routes(token, n) {
