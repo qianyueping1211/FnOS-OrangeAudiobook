@@ -10,7 +10,6 @@
       <view class="sub">微信聊天中的文件</view>
     </view>
   </view>
-  <view class="sub tip">微信限制：本地上传只能选相册里的图片和视频；Word、PDF 等文件请用微信上传（手机里的文件可先发给「文件传输助手」）</view>
 
   <!-- 文件列表：每个文件在 NAS 上处理完成后，行尾出现「预览」「删除」图标 -->
   <view wx:if="{{files.length}}" class="fhead row between">
