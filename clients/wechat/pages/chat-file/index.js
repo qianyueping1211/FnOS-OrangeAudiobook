@@ -10,8 +10,9 @@ const MORE = {
   color_mode: [['默认', ''], ['彩色', 'color'], ['黑白', 'mono']]
 }
 const MAX_FILES = 9
-// 目前只支持 Word 和 PDF
-const DOC_EXT = ['pdf', 'doc', 'docx']
+// 不限制可选的文件类型，能不能打印由打印服务决定；下面两类可以在手机上预览
+const DOC_EXT = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx']
+const IMG_EXT = ['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp']
 
 function labels(key) { return MORE[key].map(o => o[0]) }
 
@@ -73,15 +74,12 @@ Page({
   // ---- 选文件 ----
   addFiles(list) {
     const files = this.data.files.slice()
-    let skipped = 0
     list.forEach(f => {
       const ext = extOf(f.name)
-      if (DOC_EXT.indexOf(ext.toLowerCase()) < 0) { skipped++; return }
       if (files.length >= MAX_FILES || files.some(x => x.path === f.path)) return
-      files.push({ path: f.path, name: f.name, size: fmtSize(f.size), ext, status: 'wait', msg: '' })
+      files.push({ path: f.path, name: f.name, size: fmtSize(f.size), ext: ext || '文件', status: 'wait', msg: '' })
     })
     this.setData({ files })
-    if (skipped) toast('只支持 Word 和 PDF，已跳过 ' + skipped + ' 个')
   },
   // 小程序没有读取手机本地文件的接口，只能选微信聊天里的文件；
   // 手机里的文件先发给「文件传输助手」，再从这里选。
@@ -92,7 +90,6 @@ Page({
     wx.chooseMessageFile({
       count: n,
       type: 'file',
-      extension: DOC_EXT,
       success: r => this.addFiles((r.tempFiles || []).map(f => ({ path: f.path, name: f.name || '未命名', size: f.size }))),
       fail: e => { if (!/cancel/i.test((e && e.errMsg) || '')) toast('选择文件失败') }
     })
@@ -105,11 +102,17 @@ Page({
   },
   clearFiles() { if (!this.data.busy) this.setData({ files: [] }) },
 
-  // ---- 预览：用系统方式打开 Word / PDF ----
+  // ---- 预览：图片看大图，Word / Excel / PPT / PDF 用系统方式打开，其他格式不预览 ----
   preview(e) {
     const f = this.data.files[e.currentTarget.dataset.i]
     if (!f) return
-    wx.openDocument({ filePath: f.path, fileType: f.ext.toLowerCase(), showMenu: false, fail: () => toast('预览失败') })
+    const t = f.ext.toLowerCase()
+    if (IMG_EXT.indexOf(t) >= 0) {
+      const imgs = this.data.files.filter(x => IMG_EXT.indexOf(x.ext.toLowerCase()) >= 0).map(x => x.path)
+      return wx.previewImage({ urls: imgs, current: f.path })
+    }
+    if (DOC_EXT.indexOf(t) < 0) return toast('这种格式不支持预览，可直接打印')
+    wx.openDocument({ filePath: f.path, fileType: t, showMenu: false, fail: () => toast('预览失败') })
   },
 
   // ---- 打印设置 ----

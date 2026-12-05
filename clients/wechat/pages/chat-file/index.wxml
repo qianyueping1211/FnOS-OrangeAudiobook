@@ -2,7 +2,7 @@
   <!-- 选择文件 -->
   <view class="srcbtn {{busy ? 'dis' : ''}}" bindtap="pickFile">
     <view class="st1">＋ 选择文件</view>
-    <view class="sub">Word / PDF · 从微信聊天中选择</view>
+    <view class="sub">不限格式 · 从微信聊天中选择</view>
   </view>
   <view class="sub tip">手机里的文件，先发送给「文件传输助手」，再回到这里选择</view>
 
