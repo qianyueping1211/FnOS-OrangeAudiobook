@@ -137,6 +137,14 @@ Page({
       })
     })
   },
+  // 没有可用线路：标题显示「未连接」，并提示原因
+  noLine(msg) {
+    this.lineErr = msg
+    wx.setNavigationBarTitle({ title: '飞牛打印 - 未连接' })
+    this.setData({ base: '', urlNote: msg })
+    this.calc()
+    wx.showModal({ title: '打印服务未连接', content: msg, showCancel: false, confirmText: '知道了', confirmColor: '#f97316' })
+  },
   // 先试本地（:36310），不通再试远程；返回是否找到可用线路
   async detectLine() {
     let auth = false
@@ -146,9 +154,7 @@ Page({
       if (r === 'auth') auth = true
     }
     wx.removeStorageSync('printLine')
-    this.lineErr = auth ? '打印令牌不对，请检查听书设置里的打印服务 token' : '连不上 NAS，请确认 NAS 在线'
-    this.setData({ base: '', urlNote: this.lineErr })
-    this.calc()
+    this.noLine(auth ? '打印令牌不对，请检查听书设置里的打印服务 token' : '连不上 NAS，请确认 NAS 在线')
     return false
   },
   // 请求失败（网络层）后重新检测线路，最多一次
@@ -174,8 +180,8 @@ Page({
     this.token = token
     const url = (info && info.url) || printUrlFrom(api.base())
     this.host = url ? url.replace(/^https?:\/\//i, '').replace(/[:\/].*$/, '') : ''
-    if (!this.host) this.setData({ base: '', urlNote: '无法从登录地址推出打印域名，请在「更多设置」手动填写' })
-    else if (!token) this.setData({ base: '', urlNote: '没有取到打印令牌，请到听书设置里填写打印服务 token' })
+    if (!this.host) this.noLine('无法从登录地址推出打印域名，请在「更多设置」手动填写')
+    else if (!token) this.noLine('没有从听书服务器取到打印令牌（GET /api/print/token 没有返回 token），请到听书设置里填写打印服务 token')
     else {
       // 线路：本地 https://域名:36310 或远程 https://域名；选中的线路缓存在本机，请求失败时重新检测
       const cached = wx.getStorageSync('printLine')
