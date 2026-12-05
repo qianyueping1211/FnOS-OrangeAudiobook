@@ -1,10 +1,10 @@
 <view class="pad">
   <!-- 选择文件：两个入口 -->
   <view class="src">
-    <view class="srcbtn {{busy ? 'dis' : ''}}" bindtap="pickLocal">
+    <view wx:if="{{isPc}}" class="srcbtn {{busy ? 'dis' : ''}}" bindtap="pickLocal">
       <view class="st1">本地上传</view>
     </view>
-    <view class="srcbtn {{busy ? 'dis' : ''}}" bindtap="pickWechat">
+    <view class="srcbtn {{isPc ? '' : 'full'}} {{busy ? 'dis' : ''}}" bindtap="pickWechat">
       <view class="st1">微信上传</view>
     </view>
   </view>

@@ -84,6 +84,7 @@ Page({
     orients: ORIENT.map(o => ({ v: o[0], t: o[1] })),
     rangeMode: 'all',
     multi: false,
+    isPc: false,
     pageRange: '',
     copies: 1,
     sel: { paper_size: 0, duplex: 0, color_mode: 0 },
@@ -101,7 +102,14 @@ Page({
     readyCount: 0
   },
 
-  onLoad() { this.cache = {}; this.baseReady = this.loadBase() },
+  onLoad() {
+    this.cache = {}
+    // 电脑（Windows / Mac / 开发者工具）两个入口都显示；手机只保留「微信上传」
+    let platform = ''
+    try { platform = (wx.getDeviceInfo ? wx.getDeviceInfo() : wx.getSystemInfoSync()).platform || '' } catch (e) {}
+    this.setData({ isPc: /^(windows|mac|devtools)$/i.test(platform) })
+    this.baseReady = this.loadBase()
+  },
   onUnload() { this.gone = true; if (this.task) { try { this.task.abort() } catch (e) {} } },
 
   // ---- 打印地址：默认由听书服务器提供（本机内网地址），也可手动改 ----
