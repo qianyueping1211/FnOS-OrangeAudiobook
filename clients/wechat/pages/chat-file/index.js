@@ -259,16 +259,36 @@ Page({
     if (n <= 0) toast('一次最多 ' + MAX_FILES + ' 个文件')
     return n
   },
-  // 本地上传：文件选择框（wx.chooseMessageFile，电脑版微信上是本地磁盘文件选择框，不限类型，保留原文件名）
+  // 本地上传（仅电脑显示）：优先用电脑端的 wx.chooseFile（本地磁盘文件选择框，保留原文件名）；
+  // 没有这个接口或调用失败时退回 wx.chooseMedia（开发者工具里也是本地选择框，但拿不到原文件名）
   pickLocal() {
     if (this.data.busy) return
     const n = this.left()
     if (n <= 0) return
-    wx.chooseMessageFile({
+    const viaMedia = () => wx.chooseMedia({
       count: n,
-      type: 'all',
-      success: r => this.addFiles((r.tempFiles || []).map(f => ({ path: f.path, name: f.name || '未命名', size: f.size }))),
-      fail: e => { if (!/cancel/i.test((e && e.errMsg) || '')) toast('选择文件失败') }
+      mediaType: ['image', 'video'],
+      sourceType: ['album', 'camera'],
+      success: r => {
+        const base = this.data.files.length
+        this.addFiles((r.tempFiles || []).map((f, i) => {
+          const m = /\.([A-Za-z0-9]+)$/.exec(f.tempFilePath || '')
+          const video = f.fileType === 'video'
+          return { path: f.tempFilePath, name: (/^(jpe?g|png|gif|webp|heic|bmp)$/i.test(m ? m[1] : '') ? '照片 ' : video ? '视频 ' : '文件 ') + (base + i + 1) + '.' + (m ? m[1].toLowerCase() : (video ? 'mp4' : 'jpg')), size: f.size }
+        }))
+      },
+      fail: e => { if (!/cancel/i.test((e && e.errMsg) || '')) toast('选择失败') }
+    })
+    if (typeof wx.chooseFile !== 'function') return viaMedia()
+    wx.chooseFile({
+      count: n,
+      success: r => this.addFiles((r.tempFiles || []).map(f => ({ path: f.path || f.tempFilePath, name: String(f.name || '').split(/[\\/]/).pop() || '未命名', size: f.size }))),
+      fail: e => {
+        const msg = (e && e.errMsg) || ''
+        if (/cancel/i.test(msg)) return
+        if (/not support|not exist|no permission|is not a function/i.test(msg)) return viaMedia()
+        toast('选择失败')
+      }
     })
   },
   // 微信上传：从微信聊天（含文件传输助手）里选文件，不限类型
