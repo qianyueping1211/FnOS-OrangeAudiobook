@@ -13,7 +13,7 @@ const MORE = {
   duplex: [['默认', ''], ['单面', 'none'], ['双面（长边翻转）', 'long'], ['双面（短边翻转）', 'short']],
   color_mode: [['默认', ''], ['彩色', 'color'], ['黑白', 'mono']]
 }
-const LINES = { local: '本地', remote: '远程' }
+const LINES = { direct: '直连', proxy: '代理' }
 const MAX_FILES = 9
 const PREVIEW_TIMEOUT = 300000  // 转换最长等待 5 分钟
 
@@ -116,7 +116,8 @@ Page({
   // ---- 打印地址：默认由听书服务器提供（本机内网地址），也可手动改 ----
   // 打印通道：默认用 print 域名（把登录地址第一段换成 print，例如 ting.xxx.xx → https://print.xxx.xx，不带端口），
   // 令牌由听书服务器保存，登录后从 GET /api/print/info 取；也可在「更多设置」手动填内网地址直连。
-  lineBase(k) { return 'https://' + this.host + (k === 'local' ? ':36310' : '') },
+  // 直连 https://print-upload.<主域名>，代理 https://print.<主域名>（主域名取自登录地址去掉第一段）
+  lineBase(k) { return 'https://' + (k === 'direct' ? 'print-upload.' : 'print.') + this.host.split('.').slice(1).join('.') },
   applyLine(k) {
     this.line = k
     wx.setStorageSync('printLine', { host: this.host, k })
@@ -137,12 +138,12 @@ Page({
       })
     })
   },
-  // 先试本地（:36310，1 秒），不通再试远程（3 秒，要走 TLS 和反向代理）；返回是否找到可用线路
+  // 先试直连 print-upload（1 秒），不通再试代理 print（3 秒）；返回是否找到可用线路
   async detectLine() {
     let auth = false
     const why = []
-    for (const k of ['local', 'remote']) {
-      const { r, why: w } = await this.probeLine(this.lineBase(k), k === 'local' ? 1000 : 3000)
+    for (const k of ['direct', 'proxy']) {
+      const { r, why: w } = await this.probeLine(this.lineBase(k), k === 'direct' ? 1000 : 3000)
       if (r === 'ok') { this.applyLine(k); return true }
       if (r === 'auth') auth = true
       why.push(LINES[k] + '：' + w)
