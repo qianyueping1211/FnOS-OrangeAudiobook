@@ -2,5 +2,7 @@
 // 例如把 https://listen.你的域名 反向代理到 NAS 的 3000 直连端口。
 // 登录页也可以手动修改，这里只是默认值。
 module.exports = {
-  defaultServer: 'https://ting.yueping.cc'
+  defaultServer: 'https://ting.yueping.cc',
+  // 临时：联调打印链路时先写死令牌；后端 GET /api/print/token 完成后删掉，改回从后端获取（见 pages/chat-file/index.js 的 loadBase）
+  printToken: 'Jx9EcFEJNkkPxq-yl_6rIqn0UtY5KczB02oxKYFVOwE'
 }

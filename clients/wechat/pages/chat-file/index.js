@@ -1,4 +1,5 @@
 const api = require('../../utils/api')
+const cfg = require('../../config')
 const { toast } = require('../../utils/util')
 
 // 打印流程（打印服务在 NAS 上）：
@@ -114,10 +115,13 @@ Page({
       return
     }
     this.setData({ base: '', urlNote: '正在向听书服务器获取打印令牌…' })
-    let info = null
-    try { info = await api.get('/api/print/token') } catch (e) {}
-    const token = (info && info.token) || wx.getStorageSync('printToken') || ''
-    if (info && info.token) wx.setStorageSync('printToken', info.token)
+    // 联调阶段：令牌先用 config.js 里写死的；后端 GET /api/print/token 做好后，把下面注释的取法放开
+    // let info = null
+    // try { info = await api.get('/api/print/token') } catch (e) {}
+    // const token = (info && info.token) || wx.getStorageSync('printToken') || ''
+    // if (info && info.token) wx.setStorageSync('printToken', info.token)
+    const info = null
+    const token = cfg.printToken || ''
     this.token = token
     const url = (info && info.url) || printUrlFrom(api.base())
     if (!url) this.setData({ base: '', urlNote: '无法从登录地址推出打印域名，请在「更多设置」手动填写' })
