@@ -3,7 +3,7 @@ const cfg = require('../../config')
 const { toast } = require('../../utils/util')
 
 // 打印流程（打印服务在 NAS 上）：
-// 默认走 print 域名（反向代理到 NAS 6310，请求头 X-Print-Token），在外面也能用；手动填内网地址时手机直连：
+// 默认走 print 域名（反向代理到 NAS 6310，请求头 Authorization: Bearer <令牌>），在外面也能用；手动填内网地址时手机直连：
 //   ① POST {base}/api/preview  上传文件并生成预览 → preview_token / page_count
 //   ② GET  {base}/preview/<token>/page/<n>.png     每页预览图（先 downloadFile 再显示）
 //   ③ POST {base}/upload       用 preview_token 确认打印（表单，不再传文件；每个 token 只能打印一次）
@@ -131,7 +131,7 @@ Page({
   },
   routes(token, n) {
     const d = this.data
-    const header = d.base && !wx.getStorageSync('printBase') && this.token ? { 'X-Print-Token': this.token } : {}
+    const header = d.base && !wx.getStorageSync('printBase') && this.token ? { Authorization: 'Bearer ' + this.token } : {}
     return {
       preview: d.base + '/api/preview',
       page: d.base + '/preview/' + token + '/page/' + n + '.png',

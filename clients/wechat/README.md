@@ -55,6 +55,6 @@ pages/                         home shelf search book player playlists playlist 
 3. `POST {打印服务}/upload`：用 `preview_token` 确认打印（表单；`copies`、`orientation`、`page_range`、`paper_size`、`duplex`、`color_mode`、`printer`），成功 `{"success": true, "job_id": 123}`，失败 `{"success": false, "message": "原因"}`。
 
 - 选文件：本地上传（相册/拍照）、微信上传（聊天里的文件，不限格式）。必须所有文件的预览都生成好才能打印。
-- 默认走 print 域名：把听书登录地址第一段换成 `print`（`ting.xxx.xx` → `https://print.xxx.xx`，不带端口），反向代理到 NAS 的 6310，只放行带正确 `X-Print-Token` 的请求。令牌保存在听书服务器（环境变量 `PRINT_TOKEN`），小程序登录后从 `GET /api/print/token` 获取；`PRINT_PUBLIC_URL` 可指定其他域名。需要把 print 域名加入小程序 uploadFile / downloadFile / request 合法域名。
+- 默认走 print 域名：把听书登录地址第一段换成 `print`（`ting.xxx.xx` → `https://print.xxx.xx`，不带端口），反向代理到 NAS 的 6310，只放行带正确 `Authorization: Bearer <令牌>` 的请求。令牌保存在听书服务器（环境变量 `PRINT_TOKEN`），小程序登录后从 `GET /api/print/token` 获取；`PRINT_PUBLIC_URL` 可指定其他域名。需要把 print 域名加入小程序 uploadFile / downloadFile / request 合法域名。
 - 在「更多设置」手动填内网地址（如 `http://192.168.3.11:6310`）则手机直连 NAS：同一局域网内无需合法域名、不要求 https，但要连着同一个 Wi-Fi。
 - 选项取值定义在 `pages/chat-file/index.js` 顶部。
