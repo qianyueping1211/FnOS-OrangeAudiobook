@@ -349,7 +349,7 @@ Page({
         complete: () => { this.task = null }
       })
       if (this.task && this.task.onProgressUpdate) {
-        this.task.onProgressUpdate(p => { if (isAsync && p && p.progress < 100) this.upd(id, { stage: '文件上传中 ' + p.progress + '%' }) })
+        this.task.onProgressUpdate(p => { if (p) this.upd(id, { stage: p.progress < 100 ? '文件上传中 ' + p.progress + '%' : '文件上传完成，正在进行格式转换…' }) })
       }
     })
     let up = await send(this.routes().preview, true)
