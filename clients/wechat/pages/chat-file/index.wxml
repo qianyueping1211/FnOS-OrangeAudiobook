@@ -106,7 +106,7 @@
         <text class="sub">打印通道</text>
         <text wx:if="{{!editingUrl}}" class="more" bindtap="editUrl">修改</text>
       </view>
-      <view wx:if="{{!editingUrl}}" class="urltext">{{base || '听书服务器转发（默认）'}}</view>
+      <view wx:if="{{!editingUrl}}" class="urltext">{{base || '听书服务器转发'}}</view>
       <view wx:if="{{!editingUrl}}" class="sub" style="margin-top:6rpx">{{urlNote}}</view>
       <block wx:else>
         <input class="urlin" value="{{urlInput}}" bindinput="onUrlInput" placeholder="内网直连，例如 http://192.168.3.11:6310" placeholder-class="ph" />

@@ -1,4 +1,5 @@
 const api = require('../../utils/api')
+const cfg = require('../../config')
 const { toast } = require('../../utils/util')
 
 // 打印流程（打印服务在 NAS 上）：
@@ -100,6 +101,7 @@ Page({
   loadBase() {
     const custom = wx.getStorageSync('printBase')
     if (custom) this.setData({ base: custom, urlInput: custom, urlNote: '手机直连，需连着同一个 Wi-Fi' })
+    else if (cfg.printDirect && cfg.printToken) this.setData({ base: cfg.printDirect, urlInput: '', urlNote: '经打印域名直连，在外面也能用' })
     else this.setData({ base: '', urlInput: '', urlNote: '经听书服务器转发，在外面也能用' })
     this.calc()
   },
@@ -111,7 +113,7 @@ Page({
         preview: d.base + '/api/preview',
         page: d.base + '/preview/' + token + '/page/' + n + '.png',
         confirm: d.base + '/upload',
-        header: {}
+        header: d.base === cfg.printDirect ? { 'X-Print-Token': cfg.printToken } : {}
       }
     }
     const h = { Authorization: 'Bearer ' + api.token() }
