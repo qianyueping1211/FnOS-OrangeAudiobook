@@ -120,7 +120,6 @@ Page({
   lineBase(k) { return 'https://' + (k === 'direct' ? 'print-upload.' : 'print.') + this.host.split('.').slice(1).join('.') },
   applyLine(k, skipped) {
     this.line = k
-    wx.setStorageSync('printLine', { host: this.host, k })
     wx.setNavigationBarTitle({ title: '飞牛打印 - ' + LINES[k] })
     this.lineErr = ''
     this.setData({ base: this.lineBase(k), urlNote: LINES[k] + '线路（令牌来自' + this.tokenFrom + '）' + (skipped ? '；' + skipped : '') }, () => this.calc())
@@ -149,7 +148,6 @@ Page({
       if (r === 'auth') auth = true
       why.push(LINES[k] + '：' + w)
     }
-    wx.removeStorageSync('printLine')
     this.noLine('连不上 NAS，请确认 NAS 在线' + '\n' + why.join('\n'))
     return false
   },
@@ -164,7 +162,6 @@ Page({
   // 请求失败（网络层）后重新检测线路，最多一次
   async redetect() {
     if (this.data.base && wx.getStorageSync('printBase')) return false
-    wx.removeStorageSync('printLine')
     return this.detectLine()
   },
   async loadBase() {
@@ -187,10 +184,8 @@ Page({
     if (!this.host) this.noLine('无法从登录地址推出打印域名，请在「更多设置」手动填写')
     else if (!token) this.noLine('没有从听书服务器取到打印令牌（GET /api/print/token 没有返回 token），请到听书设置里填写打印服务 token')
     else {
-      // 线路：本地 https://域名:36310 或远程 https://域名；选中的线路缓存在本机，请求失败时重新检测
-      const cached = wx.getStorageSync('printLine')
-      if (cached && cached.host === this.host && LINES[cached.k]) this.applyLine(cached.k)
-      else await this.detectLine()
+      // 每次进入都重新检测线路：先直连 print-upload，不通再用代理 print
+      await this.detectLine()
     }
     this.calc()
   },
@@ -216,7 +211,6 @@ Page({
   },
   resetUrl() {
     wx.removeStorageSync('printBase')
-    wx.removeStorageSync('printLine')
     this.setData({ editingUrl: false })
     this.baseReady = this.loadBase()
   },
