@@ -48,8 +48,8 @@ pages/                         home shelf search book player playlists playlist 
 
 ## 飞牛打印
 
-「我的 → 飞牛打印」：从微信聊天选文件，POST 到 `{打印服务}/api/print`（字段 `file`，可选 `printer`、`copies`、`paper_size`、`orientation`、`duplex`、`color_mode`、`page_range`），成功返回 `{"success": true, "job_id": 123}`，失败返回 HTTP 400 与原因。
+「我的 → 飞牛打印」：从微信聊天选文件，用登录令牌 POST 到听书服务器的 `/api/print`（字段 `file`，可选 `printer`、`copies`、`paper_size`、`orientation`、`duplex`、`color_mode`、`page_range`）。服务器把请求转给本机的打印服务 `http://127.0.0.1:6310/api/print` 并原样返回结果：成功 `{"success": true, "job_id": 123}`，失败 HTTP 400 与原因。
 
-- 打印服务地址默认是「听书服务器的主机名 + :6310」，可在页面里改。
+- 打印服务只需监听本机，不用对外开放；手机只访问听书的 https 域名（已在合法域名里，不用另配）。
+- 需要听书服务器带打印转发功能的版本（后端 `POST /api/print`）。服务器若要连别的地址，设置环境变量 `PRINT_SERVICE_URL`。
 - 选项取值（如 `duplex` 的 `off/long/short`、`color_mode` 的 `color/mono`）定义在 `pages/chat-file/index.js` 顶部的 `OPTIONS`，与打印服务实际取值不一致时改这里。
-- 小程序的网络限制：正式环境只能访问后台配置的合法 **https** 域名，且不能用 IP；`http://内网IP:6310` 只在开发者工具（勾选「不校验合法域名」）或体验版的「打开调试」下能用。想长期使用，需给打印服务配 https 反向代理并把域名加入 uploadFile 合法域名。

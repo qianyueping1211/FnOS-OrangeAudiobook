@@ -1,4 +1,5 @@
-const { toast } = require('../../utils/util')
+const api = require('../../utils/api')
+const { toast, requireLogin } = require('../../utils/util')
 
 // ---- 打印选项（值是发给打印服务的字符串；第一项“默认”表示不发送，交给打印机/服务端决定）----
 // 若打印服务实际接受的取值不同，只需改这里。
@@ -8,16 +9,9 @@ const OPTIONS = {
   duplex: [['默认', ''], ['单面', 'off'], ['双面（长边翻转）', 'long'], ['双面（短边翻转）', 'short']],
   color_mode: [['默认', ''], ['彩色', 'color'], ['黑白', 'mono']]
 }
-const PRINT_PORT = 6310
 const MAX_FILES = 9
 
 function labels(key) { return OPTIONS[key].map(o => o[0]) }
-
-// 默认打印服务地址：和听书同一台机器（取听书服务器的主机名），端口 6310
-function defaultBase() {
-  const m = /^https?:\/\/([^\/:]+)/i.exec(wx.getStorageSync('server') || '')
-  return m ? 'http://' + m[1] + ':' + PRINT_PORT : 'http://192.168.1.2:' + PRINT_PORT
-}
 
 function fmtSize(n) {
   n = Number(n) || 0
@@ -33,6 +27,8 @@ function extOf(name) {
 
 // 从失败响应里取原因：优先 JSON 里的 error/message，否则原文
 function errorText(res) {
+  if (res.statusCode === 401) return '登录已过期，请退出后重新登录'
+  if (res.statusCode === 404 || res.statusCode === 405) return '听书服务器还不支持打印转发，请先把服务器更新到带打印功能的版本'
   let t = ''
   try {
     const j = JSON.parse(res.data)
@@ -44,18 +40,15 @@ function errorText(res) {
 
 function failText(err) {
   const m = (err && err.errMsg) || ''
-  if (/domain list/i.test(m)) return '地址不在小程序合法域名内（真机体验版可在右上角「···→打开调试」临时绕过）'
+  if (/domain list/i.test(m)) return '服务器域名不在小程序合法域名内，请在小程序后台配置 uploadFile 合法域名'
   if (/abort/i.test(m)) return '已取消'
-  if (/timeout/i.test(m)) return '连接超时，请确认手机能访问打印服务'
-  if (/fail/i.test(m)) return '无法连接打印服务：' + m.replace(/^uploadFile:fail\s*/, '')
+  if (/timeout/i.test(m)) return '连接超时，请检查网络'
+  if (/fail/i.test(m)) return '无法连接听书服务器：' + m.replace(/^uploadFile:fail\s*/, '')
   return m || '上传失败'
 }
 
 Page({
   data: {
-    printBase: '',
-    editing: false,
-    baseInput: '',
     files: [],
     printer: '',
     copies: 1,
@@ -66,27 +59,8 @@ Page({
     busy: false
   },
 
-  onLoad() {
-    const base = wx.getStorageSync('printBase') || defaultBase()
-    this.setData({ printBase: base, baseInput: base })
-  },
+  onLoad() { requireLogin() },
   onUnload() { if (this.task) { try { this.task.abort() } catch (e) {} } },
-
-  // ---- 打印服务地址 ----
-  editBase() { this.setData({ editing: true, baseInput: this.data.printBase }) },
-  onBaseInput(e) { this.setData({ baseInput: e.detail.value }) },
-  saveBase() {
-    let v = (this.data.baseInput || '').trim().replace(/\/+$/, '').replace(/\/api\/print$/i, '')
-    if (!/^https?:\/\/[^\s\/]+/i.test(v)) return toast('地址要以 http:// 或 https:// 开头')
-    wx.setStorageSync('printBase', v)
-    this.setData({ printBase: v, editing: false })
-    toast('已保存')
-  },
-  resetBase() {
-    wx.removeStorageSync('printBase')
-    const v = defaultBase()
-    this.setData({ printBase: v, baseInput: v, editing: false })
-  },
 
   // ---- 选文件 ----
   choose() {
@@ -142,7 +116,8 @@ Page({
   upload(file, form) {
     return new Promise(resolve => {
       this.task = wx.uploadFile({
-        url: this.data.printBase + '/api/print',
+        url: api.base() + '/api/print',
+        header: { Authorization: 'Bearer ' + (wx.getStorageSync('token') || '') },
         filePath: file.path,
         name: 'file',
         formData: form,

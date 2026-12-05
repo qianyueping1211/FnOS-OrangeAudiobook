@@ -2,7 +2,7 @@
 
 ## [1.1.0]
 
-- 新增「飞牛打印」（我的 → 飞牛打印，页面 `pages/chat-file/index`，可返回）：用 `wx.chooseMessageFile` 从微信聊天选文件，`wx.uploadFile` 以字段名 `file` POST 到 `{打印服务地址}/api/print`；可选 printer / copies / paper_size / orientation / duplex / color_mode / page_range，选“默认”的项不发送。成功读取 `job_id`，失败（HTTP 400）显示服务端返回的原因。打印服务地址默认取听书服务器的主机名 + 端口 6310，可在页面内修改。
+- 新增「飞牛打印」（我的 → 飞牛打印，页面 `pages/chat-file/index`，可返回）：用 `wx.chooseMessageFile` 从微信聊天选文件，`wx.uploadFile` 以字段名 `file` 带登录令牌 POST 到听书服务器的 `/api/print`，由服务器转给本机 6310 端口的打印服务（无需把 6310 开放出去，需要服务器带打印转发功能的版本）。可选 printer / copies / paper_size / orientation / duplex / color_mode / page_range，选“默认”的项不发送；成功显示 `job_id`，失败显示服务端返回的原因。
 
 ## [1.0.1]
 

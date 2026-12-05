@@ -1,21 +1,6 @@
 <view class="pad">
-  <!-- 打印服务地址 -->
-  <view class="card svc">
-    <view class="row between">
-      <text class="sub">打印服务</text>
-      <text wx:if="{{!editing}}" class="more" bindtap="editBase">修改</text>
-    </view>
-    <view wx:if="{{!editing}}" class="base ellipsis">{{printBase}}</view>
-    <block wx:else>
-      <input class="baseinput" value="{{baseInput}}" bindinput="onBaseInput" placeholder="http://192.168.x.x:6310" placeholder-class="ph" />
-      <view class="row">
-        <view class="mini primary" bindtap="saveBase">保存</view>
-        <view class="mini" bindtap="resetBase">恢复默认</view>
-      </view>
-    </block>
-  </view>
-
   <!-- 选择文件 -->
+  <view class="sub tip" style="margin:0 8rpx 16rpx">文件通过听书服务器转给本机打印服务，无需另外开放端口</view>
   <view class="btn pick {{busy ? 'dis' : ''}}" bindtap="choose">＋ 从微信聊天中选择文件</view>
   <view class="sub tip">可一次选多个（最多 9 个），支持哪些格式取决于打印服务</view>
 
