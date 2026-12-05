@@ -33,7 +33,7 @@
       </view>
     </view>
 
-    <view wx:if="{{f.status === 'previewing' || f.status === 'new'}}" class="note">正在 NAS 上转换并生成预览（Word / PPT 可能要几十秒）…</view>
+    <view wx:if="{{f.status === 'previewing' || f.status === 'new'}}" class="note">正在 NAS 上转换并生成预览…</view>
 
     <view wx:if="{{f.status === 'fail'}}" class="note err">
       <text>{{f.msg}}</text>
