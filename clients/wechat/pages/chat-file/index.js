@@ -4,7 +4,7 @@ const { toast } = require('../../utils/util')
 
 // 打印流程（打印服务在 NAS 上）：
 // 默认走 print 域名（反向代理到 NAS 6310，请求头 Authorization: Bearer <令牌>），在外面也能用；手动填内网地址时手机直连：
-//   ① POST {base}/api/preview  上传文件并生成预览 → preview_token / page_count
+//   ① POST {base}/api/preview/async 上传文件，马上返回 task_id；每 2 秒 GET {base}/api/preview/status/<task_id> 直到 done（含 preview_token / page_count）或 failed
 //   ② GET  {base}/preview/<token>/page/<n>.png     每页预览图（先 downloadFile 再显示）
 //   ③ POST {base}/upload       用 preview_token 确认打印（表单，不再传文件；每个 token 只能打印一次）
 // 取值对照 NAS 打印接口：orientation: auto / portrait / landscape；duplex: none / long / short；color_mode: color / mono
@@ -15,7 +15,7 @@ const MORE = {
   color_mode: [['默认', ''], ['彩色', 'color'], ['黑白', 'mono']]
 }
 const MAX_FILES = 9
-const PREVIEW_TIMEOUT = 180000  // Word / PPT 转换可能要几十秒
+const PREVIEW_TIMEOUT = 300000  // 转换最长等待 5 分钟
 
 let seq = 0
 
@@ -133,7 +133,8 @@ Page({
     const d = this.data
     const header = d.base && !wx.getStorageSync('printBase') && this.token ? { Authorization: 'Bearer ' + this.token } : {}
     return {
-      preview: d.base + '/api/preview',
+      preview: d.base + '/api/preview/async',
+      status: d.base + '/api/preview/status/',
       page: d.base + '/preview/' + token + '/page/' + n + '.png',
       confirm: d.base + '/upload',
       header
@@ -288,6 +289,39 @@ Page({
       return dst
     } catch (e) { return f.path }
   },
+  async pollPreview(id, taskId) {
+    const t0 = Date.now()
+    let errs = 0
+    while (Date.now() - t0 < PREVIEW_TIMEOUT) {
+      await new Promise(r => setTimeout(r, 2000))
+      if (this.gone || !this.file(id)) return null
+      const r = this.routes()
+      const res = await new Promise(resolve => {
+        wx.request({
+          url: r.status + taskId,
+          method: 'GET',
+          timeout: 20000,
+          header: r.header,
+          success: resolve,
+          fail: err => resolve({ netErr: failText(err) })
+        })
+      })
+      if (this.gone || !this.file(id)) return null
+      if (res.netErr) { if (++errs >= 5) return { ok: false, msg: res.netErr }; continue }
+      errs = 0
+      let j = res.data
+      if (typeof j === 'string') j = parseJson(j)
+      if (res.statusCode < 200 || res.statusCode >= 300) return { ok: false, msg: msgOf(res) }
+      const st = j && j.status
+      const body = j && (j.preview_token ? j : (j.result || j.data || j))
+      if (st === 'done' || (!st && body && body.preview_token)) {
+        if (body && body.preview_token) return { ok: true, token: body.preview_token, count: Number(body.page_count) || 0 }
+        return { ok: false, msg: '预览结果里没有 preview_token' }
+      }
+      if (st === 'failed') return { ok: false, msg: msgOf({ data: j, statusCode: 200 }) || '转换失败' }
+    }
+    return { ok: false, msg: '转换超时，请重试' }
+  },
   async makePreview(id) {
     const f0 = this.file(id)
     if (!f0) return
@@ -295,19 +329,19 @@ Page({
     const sig = this.sig()
     this.upd(id, { status: 'previewing', msg: '', token: '', pageCount: 0, pages: [], stale: false })
     this.curId = id
-    const r = await new Promise(resolve => {
+    // ① 上传拿 task_id（马上返回，NAS 在后台转换）
+    const up = await new Promise(resolve => {
       this.task = wx.uploadFile({
         url: this.routes().preview,
         header: this.routes().header,
         filePath: this.namedPath(f0),
         name: 'file',
         formData: this.previewForm(),
-        timeout: PREVIEW_TIMEOUT,
+        timeout: 120000,
         success: res => {
           const j = parseJson(res.data)
-          if (res.statusCode >= 200 && res.statusCode < 300 && j && j.preview_token && j.success !== false) {
-            resolve({ ok: true, token: j.preview_token, count: Number(j.page_count) || 0 })
-          } else resolve({ ok: false, msg: msgOf(res) })
+          if (res.statusCode >= 200 && res.statusCode < 300 && j && j.task_id && j.success !== false) resolve({ ok: true, taskId: j.task_id })
+          else resolve({ ok: false, msg: msgOf(res) })
         },
         fail: err => resolve({ ok: false, msg: failText(err) }),
         complete: () => { this.task = null }
@@ -315,6 +349,10 @@ Page({
     })
     this.curId = 0
     if (!this.file(id)) return
+    if (!up.ok) return this.upd(id, { status: 'fail', msg: up.msg })
+    // ② 每 2 秒查一次进度：pending → done / failed
+    const r = await this.pollPreview(id, up.taskId)
+    if (!r) return
     if (!r.ok) return this.upd(id, { status: 'fail', msg: r.msg })
     this.upd(id, { status: 'ready', token: r.token, pageCount: r.count, sig, pages: [] })
   },

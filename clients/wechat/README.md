@@ -50,7 +50,7 @@ pages/                         home shelf search book player playlists playlist 
 
 「我的 → 飞牛打印」，默认经听书服务器转发到 NAS 上的打印服务（在外面也能用），流程是先预览、再打印：
 
-1. `POST {打印服务}/api/preview`：上传文件（字段 `file`，可选 `printer`、`paper_size`、`orientation`），在 NAS 上转换并生成预览，返回 `preview_token`、`page_count` 等；
+1. `POST {打印服务}/api/preview/async`：上传文件，马上返回 `task_id`，再每 2 秒 `GET /api/preview/status/<task_id>` 到 `done`（`failed` 带原因），结果同原预览接口（字段 `file`，可选 `printer`、`paper_size`、`orientation`），在 NAS 上转换并生成预览，返回 `preview_token`、`page_count` 等；
 2. `GET {打印服务}/preview/<token>/page/<n>.png`：每页预览图；
 3. `POST {打印服务}/upload`：用 `preview_token` 确认打印（表单；`copies`、`orientation`、`page_range`、`paper_size`、`duplex`、`color_mode`、`printer`），成功 `{"success": true, "job_id": 123}`，失败 `{"success": false, "message": "原因"}`。
 
