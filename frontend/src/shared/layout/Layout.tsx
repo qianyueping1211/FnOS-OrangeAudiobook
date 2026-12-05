@@ -10,7 +10,6 @@ import {
   Database,
   Users,
   Terminal,
-  Printer,
   ListMusic,
   Puzzle,
   ArrowUpCircle,
@@ -335,7 +334,6 @@ const Layout: React.FC = () => {
     { icon: <Puzzle size={20} />, label: t('nav.plugins'), path: '/admin/plugins' },
     { icon: <Terminal size={20} />, label: t('nav.logs'), path: '/admin/logs' },
     { icon: <Users size={20} />, label: t('nav.users'), path: '/admin/users' },
-    { icon: <Printer size={20} />, label: t('nav.printService'), path: '/admin/print-service' },
     { icon: <ArrowUpCircle size={20} />, label: t('reader.systemUpdate'), path: '/about' },
   ] satisfies NavItem[];
 
