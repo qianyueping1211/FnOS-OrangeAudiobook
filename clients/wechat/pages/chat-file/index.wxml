@@ -116,9 +116,5 @@
   </view>
 
   <view class="btn go {{busy ? 'dis' : (canPrint ? '' : 'soft')}}" bindtap="print">{{busy ? '正在提交…' : '开始打印'}}</view>
-  <view class="sub tip">
-    <text wx:if="{{pendingCount}}">{{readyCount}} / {{pendingCount}} 个文件预览已生成，全部生成后才能打印</text>
-    <text wx:else>选文件后会先生成预览，确认无误再打印；在外面也能用</text>
-  </view>
   <view class="safe-bottom"></view>
 </view>
