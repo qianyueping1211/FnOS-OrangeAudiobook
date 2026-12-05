@@ -330,29 +330,33 @@ Page({
     const sig = this.sig()
     this.upd(id, { status: 'previewing', msg: '', token: '', pageCount: 0, pages: [], stale: false })
     this.curId = id
-    // ① 上传拿 task_id（马上返回，NAS 在后台转换）
-    const up = await new Promise(resolve => {
+    // ① 上传拿 task_id；服务端还没有 /api/preview/async（404）时退回旧的同步接口 /api/preview
+    const send = (url, isAsync) => new Promise(resolve => {
       this.task = wx.uploadFile({
-        url: this.routes().preview,
+        url,
         header: this.routes().header,
         filePath: this.namedPath(f0),
         name: 'file',
         formData: this.previewForm(),
-        timeout: 120000,
+        timeout: isAsync ? 120000 : PREVIEW_TIMEOUT,
         success: res => {
           const j = parseJson(res.data)
-          if (res.statusCode >= 200 && res.statusCode < 300 && j && j.task_id && j.success !== false) resolve({ ok: true, taskId: j.task_id })
-          else resolve({ ok: false, msg: msgOf(res) })
+          const okHttp = res.statusCode >= 200 && res.statusCode < 300 && j && j.success !== false
+          if (okHttp && isAsync && j.task_id) resolve({ ok: true, taskId: j.task_id })
+          else if (okHttp && !isAsync && j.preview_token) resolve({ ok: true, direct: { ok: true, token: j.preview_token, count: Number(j.page_count) || 0 } })
+          else resolve({ ok: false, status: res.statusCode, msg: msgOf(res) + ' [' + res.statusCode + ' ' + url.replace(/^https?:\/\//, '') + ']' })
         },
         fail: err => resolve({ ok: false, msg: failText(err) }),
         complete: () => { this.task = null }
       })
     })
+    let up = await send(this.routes().preview, true)
+    if (!up.ok && up.status === 404 && this.file(id)) up = await send(this.routes().preview.replace(/\/async$/, ''), false)
     this.curId = 0
     if (!this.file(id)) return
     if (!up.ok) return this.upd(id, { status: 'fail', msg: up.msg })
     // ② 每 2 秒查一次进度：pending → done / failed
-    const r = await this.pollPreview(id, up.taskId)
+    const r = up.direct || await this.pollPreview(id, up.taskId)
     if (!r) return
     if (!r.ok) return this.upd(id, { status: 'fail', msg: r.msg })
     this.upd(id, { status: 'ready', token: r.token, pageCount: r.count, sig, pages: [] })
