@@ -28,6 +28,7 @@ const AdminUsers = lazy(() => import('./features/admin/AdminUsers'));
 const LogsPage = lazy(() => import('./features/admin/LogsPage'));
 const PluginsPage = lazy(() => import('./features/admin/PluginsPage'));
 const PluginLogsPage = lazy(() => import('./features/admin/PluginLogsPage'));
+const PrintServicePage = lazy(() => import('./features/admin/PrintServicePage'));
 const CacheManagementPage = lazy(() => import('./features/mine/CacheManagementPage'));
 const WidgetPage = lazy(() => import('./features/widget/WidgetPage'));
 const PluginPage = lazy(() => import('./shared/pluginExtensions/PluginPage'));
@@ -112,6 +113,11 @@ function App() {
             <Route path="admin/logs" element={
               <AdminRoute>
                 <LogsPage />
+              </AdminRoute>
+            } />
+            <Route path="admin/print-service" element={
+              <AdminRoute>
+                <PrintServicePage />
               </AdminRoute>
             } />
             <Route path="admin/plugins" element={
