@@ -52,6 +52,7 @@ import {
   setApplicationTimeZone,
 } from "../../core/utils/timeZone";
 import LoadingSpinner from "../../shared/ui/LoadingSpinner";
+import PrintTokenSetting from "./PrintTokenSetting";
 
 type SettingsState = {
   playback_speed: number;
@@ -439,6 +440,14 @@ const PersonalizationPage: React.FC = () => {
                 />
               </label>
             </div>
+          )}
+          {user?.role === "admin" && (
+            <PrintTokenSetting
+              onSaved={() => {
+                setSaved(true);
+                window.setTimeout(() => setSaved(false), 1800);
+              }}
+            />
           )}
         </section>
 

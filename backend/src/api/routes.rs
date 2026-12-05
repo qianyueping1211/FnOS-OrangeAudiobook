@@ -65,6 +65,8 @@ use crate::api::handlers::{
     get_plugin_config,
     get_plugin_detail,
     get_plugin_logs,
+    get_print_token,
+    get_print_token_status,
     // Progress management
     get_recent_progress,
     get_scraper_sources,
@@ -128,6 +130,7 @@ use crate::api::handlers::{
     update_notification_webhook,
     update_playlist,
     update_plugin_config,
+    update_print_token,
     update_progress,
     update_series,
     update_user,
@@ -375,6 +378,11 @@ pub fn build_api_routes(state: AppState) -> Router {
             "/api/v1/system/time-zone",
             get(get_application_time_zone).put(update_application_time_zone),
         )
+        .route(
+            "/api/v1/system/print-token",
+            get(get_print_token_status).put(update_print_token),
+        )
+        .route("/api/v1/print/token", get(get_print_token))
         .route("/api/v1/system/metrics", get(get_metrics))
         .route("/api/v1/system/config", get(get_config).put(update_config))
         .route(
@@ -491,6 +499,11 @@ pub fn build_api_routes(state: AppState) -> Router {
             "/api/system/time-zone",
             get(get_application_time_zone).put(update_application_time_zone),
         )
+        .route(
+            "/api/system/print-token",
+            get(get_print_token_status).put(update_print_token),
+        )
+        .route("/api/print/token", get(get_print_token))
         .route("/api/system/metrics", get(get_metrics))
         .route("/api/system/config", get(get_config).put(update_config))
         .route(

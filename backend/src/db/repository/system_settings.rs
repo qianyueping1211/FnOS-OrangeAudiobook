@@ -5,6 +5,8 @@ use rusqlite::OptionalExtension;
 use std::sync::Arc;
 
 pub const APPLICATION_TIME_ZONE_KEY: &str = "application_time_zone";
+/// Token the WeChat mini program sends to the NAS print service (X-Print-Token).
+pub const PRINT_SERVICE_TOKEN_KEY: &str = "print_service_token";
 
 pub struct SystemSettingsRepository {
     db: Arc<DatabaseManager>,
@@ -41,6 +43,17 @@ impl SystemSettingsRepository {
                     rusqlite::params![key, value],
                 )
                 .map_err(TingError::DatabaseError)?;
+                Ok(())
+            })
+            .await
+    }
+
+    pub async fn delete(&self, key: &str) -> Result<()> {
+        let key = key.to_string();
+        self.db
+            .execute(move |conn| {
+                conn.execute("DELETE FROM system_settings WHERE key = ?", [&key])
+                    .map_err(TingError::DatabaseError)?;
                 Ok(())
             })
             .await
