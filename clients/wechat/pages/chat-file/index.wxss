@@ -1,4 +1,5 @@
-.srcbtn { padding: 36rpx 16rpx 30rpx; border-radius: 28rpx; background: #fff; text-align: center; box-shadow: 0 4rpx 20rpx rgba(0,0,0,.05); }
+.src { display: flex; justify-content: space-between; }
+.srcbtn { width: 48.5%; padding: 36rpx 16rpx 30rpx; border-radius: 28rpx; background: #fff; text-align: center; box-shadow: 0 4rpx 20rpx rgba(0,0,0,.05); }
 .srcbtn:active { background: rgba(249,115,22,.08); }
 .st1 { font-size: 32rpx; font-weight: 700; margin-top: 8rpx; }
 .list { margin-top: 28rpx; padding: 8rpx 0; }

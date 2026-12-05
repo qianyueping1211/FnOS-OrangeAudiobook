@@ -81,9 +81,28 @@ Page({
     })
     this.setData({ files })
   },
-  // 小程序没有读取手机本地文件的接口，只能选微信聊天里的文件；
-  // 手机里的文件先发给「文件传输助手」，再从这里选。
-  pickFile() {
+  // 本地上传：小程序没有读取手机任意本地文件的接口，能放开的上限是相册 / 拍照（图片和视频）
+  pickLocal() {
+    if (this.data.busy) return
+    const n = MAX_FILES - this.data.files.length
+    if (n <= 0) return toast('一次最多 ' + MAX_FILES + ' 个文件')
+    wx.chooseMedia({
+      count: n,
+      mediaType: ['image', 'video'],
+      sourceType: ['album', 'camera'],
+      success: r => {
+        const base = this.data.files.length
+        this.addFiles((r.tempFiles || []).map((f, i) => {
+          const m = /\.([A-Za-z0-9]+)$/.exec(f.tempFilePath || '')
+          const video = f.fileType === 'video'
+          return { path: f.tempFilePath, name: (video ? '视频 ' : '照片 ') + (base + i + 1) + '.' + (m ? m[1].toLowerCase() : (video ? 'mp4' : 'jpg')), size: f.size }
+        }))
+      },
+      fail: e => { if (!/cancel/i.test((e && e.errMsg) || '')) toast('选择失败') }
+    })
+  },
+  // 微信上传：从微信聊天（含文件传输助手）里选文件，不限类型
+  pickWechat() {
     if (this.data.busy) return
     const n = MAX_FILES - this.data.files.length
     if (n <= 0) return toast('一次最多 ' + MAX_FILES + ' 个文件')

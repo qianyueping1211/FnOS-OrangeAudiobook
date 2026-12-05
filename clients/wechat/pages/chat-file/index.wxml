@@ -1,10 +1,16 @@
 <view class="pad">
-  <!-- 选择文件 -->
-  <view class="srcbtn {{busy ? 'dis' : ''}}" bindtap="pickFile">
-    <view class="st1">＋ 选择文件</view>
-    <view class="sub">不限格式 · 从微信聊天中选择</view>
+  <!-- 选择文件：两个入口 -->
+  <view class="src">
+    <view class="srcbtn {{busy ? 'dis' : ''}}" bindtap="pickLocal">
+      <view class="st1">本地上传</view>
+      <view class="sub">相册 / 拍照</view>
+    </view>
+    <view class="srcbtn {{busy ? 'dis' : ''}}" bindtap="pickWechat">
+      <view class="st1">微信上传</view>
+      <view class="sub">微信聊天中的文件</view>
+    </view>
   </view>
-  <view class="sub tip">手机里的文件，先发送给「文件传输助手」，再回到这里选择</view>
+  <view class="sub tip">微信限制：本地上传只能选相册里的图片和视频；Word、PDF 等文件请用微信上传（手机里的文件可先发给「文件传输助手」）</view>
 
   <!-- 文件列表（点击预览） -->
   <view wx:if="{{files.length}}" class="card list">
