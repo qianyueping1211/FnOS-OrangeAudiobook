@@ -301,7 +301,11 @@ Page({
   async openPage(e) {
     const { id, p } = e.currentTarget.dataset
     const f = this.file(id)
-    if (!f || f.status !== 'ready' && f.status !== 'printing') return
+    if (!f) return
+    if (f.status !== 'ready' && f.status !== 'printing') {
+      wx.showToast({ title: f.status === 'fail' ? '预览生成失败，请重试' : '预览还在生成中', icon: 'none' })
+      return
+    }
     const c = (this.cache[f.token] = this.cache[f.token] || {})
     const need = []
     for (let k = 1; k <= f.pageCount; k++) if (!c[k]) need.push(k)

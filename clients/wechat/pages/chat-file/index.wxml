@@ -31,7 +31,7 @@
         <text wx:if="{{f.status === 'new' || f.status === 'previewing'}}" class="st up">处理中…</text>
         <text wx:elif="{{f.status === 'printing'}}" class="st up">打印中…</text>
         <text wx:elif="{{f.status === 'ok'}}" class="st ok">✓ {{f.msg}}</text>
-        <image wx:if="{{f.status === 'ready'}}" class="aico" src="/images/file/eye.png" mode="aspectFit" data-id="{{f.id}}" data-p="1" bindtap="openPage" />
+        <image wx:if="{{f.status !== 'ok'}}" class="aico" src="{{f.status === 'ready' || f.status === 'printing' ? '/images/file/eye.png' : '/images/file/eye-off.png'}}" mode="aspectFit" data-id="{{f.id}}" data-p="1" bindtap="openPage" />
         <image wx:if="{{!busy && f.status !== 'ok' && f.status !== 'printing'}}" class="aico" src="/images/file/trash.png" mode="aspectFit" data-id="{{f.id}}" bindtap="removeFile" />
       </view>
     </view>
