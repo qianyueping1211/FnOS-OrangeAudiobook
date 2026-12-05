@@ -515,7 +515,24 @@ jobs:
           sha256sum --check SHA256SUMS.txt
           test -f "FnOS-OrangeAudiobook-x86_64-${VERSION}.fpk"
           if [ "${{ github.ref }}" = "refs/heads/main" ]; then
-            test "$(git ls-remote origin refs/heads/main | cut -f1)" = "${{ needs.source.outputs.sha }}"
+            built="${{ needs.source.outputs.sha }}"
+            head="$(git ls-remote origin refs/heads/main | cut -f1)"
+            if [ "$head" != "$built" ]; then
+              # 构建期间 main 又有新提交（例如小程序 clients/ 的改动）。标签打在 built 上，
+              # 只要新提交不涉及触发打包的路径（与上方 paths 一致），仍按 built 发布。
+              git fetch --no-tags --depth=200 origin "$head"
+              if ! git merge-base --is-ancestor "$built" "$head"; then
+                echo "::error::main 已被改写，不包含本次构建的提交 $built，停止发布。"
+                exit 1
+              fi
+              affecting="$(git diff --name-only "$built" "$head" | grep -E '^(backend/|frontend/|assets/|scripts/prepare_branding\.py$|\.github/ting-reader-fpk-native/|\.github/actions/|\.github/workflows/(native-publish|quality)\.yml$|\.github/scripts/|tools/|CHANGELOG\.md$)' || true)"
+              if [ -n "$affecting" ]; then
+                echo "::error::构建后 main 有影响安装包的新提交，停止发布，等待新提交自己的构建："
+                printf '%s\n' "$affecting"
+                exit 1
+              fi
+              echo "::notice::构建后 main 只新增了不影响安装包的提交（$built..$head），按本次构建发布。"
+            fi
           fi
       - name: Update Beta Tag
         if: needs.native.outputs.target == 'beta'
