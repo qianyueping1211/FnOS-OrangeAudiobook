@@ -1,0 +1,34 @@
+.svc { padding: 24rpx 28rpx; margin-bottom: 28rpx; }
+.base { font-size: 30rpx; margin-top: 6rpx; }
+.baseinput { height: 80rpx; margin: 12rpx 0 16rpx; padding: 0 20rpx; border-radius: 16rpx; background: rgba(0,0,0,.05); font-size: 28rpx; }
+.ph { color: #b5b5ba; }
+.mini { padding: 10rpx 28rpx; border-radius: 999rpx; background: rgba(0,0,0,.06); font-size: 26rpx; margin-right: 16rpx; }
+.mini.primary { background: var(--orange); color: #fff; }
+.pick { padding: 28rpx 40rpx; font-size: 32rpx; }
+.tip { margin: 14rpx 8rpx 0; }
+.list { margin-top: 28rpx; padding: 8rpx 0; }
+.fhead { padding: 16rpx 28rpx 8rpx; }
+.file { display: flex; align-items: center; padding: 18rpx 28rpx; border-top: 1rpx solid rgba(0,0,0,.05); }
+.ext { width: 76rpx; height: 76rpx; border-radius: 18rpx; background: rgba(249,115,22,.12); color: var(--orange); font-size: 22rpx; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-right: 20rpx; flex-shrink: 0; }
+.fname { font-size: 29rpx; }
+.fr { display: flex; align-items: center; margin-left: 16rpx; flex-shrink: 0; }
+.st { font-size: 24rpx; }
+.st.up { color: var(--orange); }
+.st.ok { color: #16a34a; }
+.st.fail { color: #dc2626; margin-top: 4rpx; word-break: break-all; }
+.fr .st.fail { margin-top: 0; }
+.del { width: 56rpx; height: 56rpx; margin-left: 12rpx; border-radius: 50%; background: rgba(0,0,0,.06); color: var(--sub); display: flex; align-items: center; justify-content: center; font-size: 34rpx; line-height: 1; }
+.section-title { margin: 40rpx 8rpx 14rpx; font-size: 30rpx; font-weight: 700; }
+.opts { background: var(--card); border-radius: 24rpx; overflow: hidden; box-shadow: 0 4rpx 20rpx rgba(0,0,0,.05); }
+.pk { display: block; }
+.orow { display: flex; align-items: center; min-height: 100rpx; padding: 0 28rpx; border-bottom: 1rpx solid rgba(0,0,0,.05); }
+.orow.last { border-bottom: none; }
+.orow .arrow { color: var(--sub); margin-left: 12rpx; }
+.val { color: var(--sub); }
+.lbl { width: 170rpx; flex-shrink: 0; }
+.fi { flex: 1; height: 80rpx; text-align: right; font-size: 28rpx; }
+.step { display: flex; align-items: center; }
+.sbtn { width: 60rpx; height: 60rpx; border-radius: 50%; background: rgba(249,115,22,.12); color: var(--orange); display: flex; align-items: center; justify-content: center; font-size: 36rpx; line-height: 1; }
+.num { min-width: 80rpx; text-align: center; font-size: 32rpx; font-weight: 600; }
+.go { margin-top: 36rpx; padding: 28rpx 40rpx; font-size: 32rpx; }
+.dis { opacity: .45; }

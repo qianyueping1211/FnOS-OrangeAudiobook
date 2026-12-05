@@ -11,7 +11,8 @@
     "pages/playlist/playlist",
     "pages/history/history",
     "pages/favorites/favorites",
-    "pages/bookmarks/bookmarks"
+    "pages/bookmarks/bookmarks",
+    "pages/chat-file/index"
   ],
   "window": {
     "navigationBarBackgroundColor": "#ffffff",

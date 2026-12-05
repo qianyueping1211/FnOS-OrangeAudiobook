@@ -16,12 +16,13 @@
 
 <view class="group">
   <view class="list-item" bindtap="pickRate"><text class="grow">默认播放速度</text><text class="sub">{{rate}}x</text><text class="arrow">›</text></view>
+  <view class="list-item" data-url="/pages/chat-file/index" bindtap="go"><text class="grow">飞牛打印</text><text class="sub">微信文件 → 打印机</text><text class="arrow">›</text></view>
   <view class="list-item"><text class="grow">在线书籍</text><switch checked="{{online}}" color="#f97316" bindchange="toggleOnline" /></view>
 </view>
 
 <view class="group">
   <view class="list-item" bindtap="logout"><text class="grow" style="color:#d33">退出登录</text></view>
 </view>
-<view class="sub foot">橙子听书 · 小程序 1.0.0</view>
+<view class="sub foot">橙子听书 · 小程序 1.1.0</view>
 <view class="safe-bottom"></view>
 <mini-player />
