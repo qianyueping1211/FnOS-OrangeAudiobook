@@ -50,3 +50,4 @@
 .empty { text-align: center; color: var(--sub); padding: 48rpx 0 24rpx; }
 .upd { margin-top: 12rpx; padding: 18rpx 0; }
 .go.soft { opacity: .55; }
+.segi.off { opacity: .35; }

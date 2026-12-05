@@ -55,7 +55,7 @@
   <view class="stitle">打印页面</view>
   <view class="seg">
     <view class="segi {{rangeMode === 'all' ? 'on' : ''}}" data-v="all" bindtap="setRange">全部页码</view>
-    <view class="segi {{rangeMode === 'custom' ? 'on' : ''}}" data-v="custom" bindtap="setRange">指定页码</view>
+    <view class="segi {{rangeMode === 'custom' ? 'on' : ''}} {{multi ? 'off' : ''}}" data-v="custom" bindtap="setRange">指定页码</view>
   </view>
   <input wx:if="{{rangeMode === 'custom'}}" class="rangein" value="{{pageRange}}" bindinput="onRange" placeholder="例如 1-5,8" placeholder-class="ph" />
 

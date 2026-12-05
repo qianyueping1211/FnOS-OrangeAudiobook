@@ -84,6 +84,7 @@ Page({
     orient: 'auto',
     orients: ORIENT.map(o => ({ v: o[0], t: o[1] })),
     rangeMode: 'all',
+    multi: false,
     pageRange: '',
     copies: 1,
     sel: { paper_size: 0, duplex: 0, color_mode: 0 },
@@ -177,6 +178,9 @@ Page({
       if (s) stale = true
     })
     o.anyStale = stale
+    // 多个文件时不能指定页码（各文件页数不同，容易设错），自动回到全部页码
+    o.multi = files.length > 1
+    if (o.multi && this.data.rangeMode === 'custom') o.rangeMode = 'all'
     const pending = files.filter(f => f.status !== 'ok')
     const ready = pending.filter(f => f.status === 'ready').length
     o.pendingCount = pending.length
@@ -342,7 +346,11 @@ Page({
 
   // ---- 打印设置 ----
   setOrient(e) { this.setData({ orient: e.currentTarget.dataset.v }, () => this.calc()) },
-  setRange(e) { this.setData({ rangeMode: e.currentTarget.dataset.v }) },
+  setRange(e) {
+    const v = e.currentTarget.dataset.v
+    if (v === 'custom' && this.data.files.length > 1) return toast('选了多个文件时只能打印全部页码')
+    this.setData({ rangeMode: v })
+  },
   onRange(e) { this.setData({ pageRange: e.detail.value }) },
   minus() { this.setData({ copies: Math.max(1, this.data.copies - 1) }) },
   plus() { this.setData({ copies: Math.min(99, this.data.copies + 1) }) },
