@@ -12,29 +12,50 @@
   </view>
   <view class="sub tip">微信限制：本地上传只能选相册里的图片和视频；Word、PDF 等文件请用微信上传（手机里的文件可先发给「文件传输助手」）</view>
 
-  <!-- 文件列表（点击预览） -->
-  <view wx:if="{{files.length}}" class="card list">
-    <view class="fhead row between">
-      <text class="sub">待打印 {{files.length}} 个 · 点击可预览</text>
-      <text wx:if="{{!busy}}" class="more" bindtap="clearFiles">清空</text>
-    </view>
-    <view class="file" wx:for="{{files}}" wx:key="path">
-      <view class="ext" data-i="{{index}}" bindtap="preview">{{item.ext}}</view>
-      <view class="grow" data-i="{{index}}" bindtap="preview">
-        <view class="fname ellipsis">{{item.name}}</view>
-        <view class="sub">{{item.size}}</view>
-        <view wx:if="{{item.status === 'fail'}}" class="st fail">{{item.msg}}</view>
-      </view>
-      <view class="fr">
-        <text wx:if="{{item.status === 'wait'}}" class="sub">待打印</text>
-        <text wx:elif="{{item.status === 'up'}}" class="st up">上传中…</text>
-        <text wx:elif="{{item.status === 'ok'}}" class="st ok">✓ {{item.msg}}</text>
-        <text wx:elif="{{item.status === 'fail'}}" class="st fail">失败</text>
-        <view wx:if="{{!busy && item.status !== 'ok'}}" class="del" data-i="{{index}}" bindtap="removeFile">×</view>
-      </view>
-    </view>
+  <!-- 文件列表：每个文件在 NAS 上处理完成后，行尾出现「预览」「删除」图标 -->
+  <view wx:if="{{files.length}}" class="fhead row between">
+    <text class="sub">共 {{files.length}} 个文件</text>
+    <text wx:if="{{!busy}}" class="more" bindtap="clearFiles">清空</text>
   </view>
-  <view wx:else class="empty">还没有选择文件</view>
+  <view wx:for="{{files}}" wx:key="id" wx:for-item="f" class="card fcard">
+    <view class="frow">
+      <view class="ext">{{f.ext}}</view>
+      <view class="grow">
+        <view class="fname ellipsis">{{f.name}}</view>
+        <view class="sub">
+          {{f.size}}
+          <text wx:if="{{f.status === 'ready' || f.status === 'printing'}}"> · 共 {{f.pageCount}} 页</text>
+        </view>
+      </view>
+      <view class="acts">
+        <text wx:if="{{f.status === 'new' || f.status === 'previewing'}}" class="st up">处理中…</text>
+        <text wx:elif="{{f.status === 'printing'}}" class="st up">打印中…</text>
+        <text wx:elif="{{f.status === 'ok'}}" class="st ok">✓ {{f.msg}}</text>
+        <image wx:if="{{f.status === 'ready'}}" class="aico" src="/images/file/eye.png" mode="aspectFit" data-id="{{f.id}}" data-p="1" bindtap="openPage" />
+        <image wx:if="{{!busy && f.status !== 'ok' && f.status !== 'printing'}}" class="aico" src="/images/file/trash.png" mode="aspectFit" data-id="{{f.id}}" bindtap="removeFile" />
+      </view>
+    </view>
+
+    <view wx:if="{{f.status === 'previewing' || f.status === 'new'}}" class="note">正在 NAS 上转换并生成预览（Word / PPT 可能要几十秒）…</view>
+
+    <view wx:if="{{f.status === 'fail'}}" class="note err">
+      <text>{{f.msg}}</text>
+      <text class="retry" data-id="{{f.id}}" bindtap="retry">重试</text>
+    </view>
+
+    <scroll-view wx:if="{{f.status === 'ready' && f.pages.length}}" scroll-x class="pgs">
+      <view wx:for="{{f.pages}}" wx:for-item="pg" wx:key="n" class="pg" data-id="{{f.id}}" data-p="{{pg.n}}" bindtap="openPage">
+        <image wx:if="{{pg.src}}" class="pgimg" src="{{pg.src}}" mode="aspectFit" />
+        <view wx:else class="pgph">{{pg.n}}</view>
+      </view>
+      <view wx:if="{{f.pageCount > f.pages.length}}" class="pg more-pg" data-id="{{f.id}}" data-p="1" bindtap="openPage">
+        <view class="pgph">共 {{f.pageCount}} 页</view>
+      </view>
+    </scroll-view>
+    <view wx:if="{{f.stale}}" class="note warn">打印设置已更改，预览需要更新</view>
+  </view>
+  <view wx:if="{{!files.length}}" class="empty">还没有选择文件</view>
+  <view wx:if="{{anyStale}}" class="btn ghost upd" bindtap="refreshAll">更新预览</view>
 
   <!-- 打印方向 -->
   <view class="stitle">打印方向</view>
@@ -62,7 +83,7 @@
   </view>
 
   <!-- 更多设置 -->
-  <view class="stitle row between" bindtap="toggleMore">
+  <view class="stitle" bindtap="toggleMore">
     <text>更多设置</text>
     <text class="sub">{{showMore ? '收起' : '展开'}}</text>
   </view>
@@ -82,13 +103,13 @@
     </view>
     <view class="urlbox">
       <view class="row between">
-        <text class="sub">打印地址</text>
+        <text class="sub">打印服务地址</text>
         <text wx:if="{{!editingUrl}}" class="more" bindtap="editUrl">修改</text>
       </view>
-      <view wx:if="{{!editingUrl}}" class="urltext">{{printUrl || '未设置'}}</view>
+      <view wx:if="{{!editingUrl}}" class="urltext">{{base || '未设置'}}</view>
       <view wx:if="{{!editingUrl}}" class="sub" style="margin-top:6rpx">{{urlNote}}</view>
       <block wx:else>
-        <input class="urlin" value="{{urlInput}}" bindinput="onUrlInput" placeholder="http://内网地址:6310/api/print" placeholder-class="ph" />
+        <input class="urlin" value="{{urlInput}}" bindinput="onUrlInput" placeholder="http://内网地址:6310" placeholder-class="ph" />
         <view class="row">
           <view class="mini primary" bindtap="saveUrl">保存</view>
           <view class="mini" bindtap="resetUrl">恢复默认</view>
@@ -97,7 +118,10 @@
     </view>
   </view>
 
-  <view class="btn go {{busy || !files.length ? 'dis' : ''}}" bindtap="print">{{busy ? '正在提交…' : '开始打印'}}</view>
-  <view class="sub tip">连着家里的 Wi-Fi 时直接传给打印服务；不在家时自动经听书服务器转发</view>
+  <view class="btn go {{busy ? 'dis' : (canPrint ? '' : 'soft')}}" bindtap="print">{{busy ? '正在提交…' : '开始打印'}}</view>
+  <view class="sub tip">
+    <text wx:if="{{pendingCount}}">{{readyCount}} / {{pendingCount}} 个文件预览已生成，全部生成后才能打印</text>
+    <text wx:else>连着家里的 Wi-Fi，选文件后会先生成预览，确认无误再打印</text>
+  </view>
   <view class="safe-bottom"></view>
 </view>

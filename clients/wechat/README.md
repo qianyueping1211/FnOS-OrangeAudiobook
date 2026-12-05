@@ -48,9 +48,13 @@ pages/                         home shelf search book player playlists playlist 
 
 ## 飞牛打印
 
-「我的 → 飞牛打印」：选文件（本地上传＝相册/拍照；微信上传＝微信聊天里的文件，不限格式），可预览，选打印方向、页码范围、份数，`wx.uploadFile` 以字段 `file` POST 到打印接口 `/api/print`（可选 `printer`、`copies`、`paper_size`、`orientation`、`duplex`、`color_mode`、`page_range`），成功返回 `{"success": true, "job_id": 123}`，失败 HTTP 400 与原因。
+「我的 → 飞牛打印」，手机直连 NAS 内网的打印服务（需连着同一个 Wi-Fi），流程是先预览、再打印：
 
-- **打印地址由服务器提供**：页面启动时调用听书服务器的 `GET /api/print/info`，拿到本机内网地址（如 `http://192.168.x.x:6310/api/print`），在家时手机直连。微信允许小程序访问同一局域网内的 IP，无需配置合法域名、也不要求 https。
-- **不在家时**：直连失败会自动改走听书服务器的 `POST /api/print`（带登录令牌），由服务器转给本机打印服务。
-- 以上两个接口需要听书服务器带打印转发功能（后端 PR #5）。容器等环境识别不出正确内网 IP 时，服务器设置环境变量 `PRINT_PUBLIC_URL`；打印服务不在本机 6310 时设置 `PRINT_SERVICE_URL`。
-- 也可以在页面「更多设置 → 打印地址」手动填写。选项取值定义在 `pages/chat-file/index.js` 顶部。
+1. `POST {打印服务}/api/preview`：上传文件（字段 `file`，可选 `printer`、`paper_size`、`orientation`），在 NAS 上转换并生成预览，返回 `preview_token`、`page_count` 等；
+2. `GET {打印服务}/preview/<token>/page/<n>.png`：每页预览图；
+3. `POST {打印服务}/upload`：用 `preview_token` 确认打印（表单；`copies`、`orientation`、`page_range`、`paper_size`、`duplex`、`color_mode`、`printer`），成功 `{"success": true, "job_id": 123}`，失败 `{"success": false, "message": "原因"}`。
+
+- 选文件：本地上传（相册/拍照）、微信上传（聊天里的文件，不限格式）。必须所有文件的预览都生成好才能打印。
+- 微信允许小程序访问同一局域网内的 IP，无需配置合法域名、也不要求 https。
+- 打印服务地址默认由听书服务器的 `GET /api/print/info` 提供（后端 PR #5），也可在页面「更多设置」里手动填写；容器等环境识别不出正确内网 IP 时，服务器设置环境变量 `PRINT_PUBLIC_URL`。
+- 选项取值定义在 `pages/chat-file/index.js` 顶部。

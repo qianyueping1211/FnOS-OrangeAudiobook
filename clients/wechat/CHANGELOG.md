@@ -3,8 +3,14 @@
 ## [1.1.0]
 
 - 修复组件样式警告（"Some selectors are not allowed in component wxss"）：book-card、mini-player 里不再使用标签选择器 `view {}`，改用 class，避免组件样式被忽略。
-- 新增「飞牛打印」（我的 → 飞牛打印，页面 `pages/chat-file/index`，可返回）：两个入口：本地上传（`wx.chooseMedia`，相册/拍照的图片和视频；小程序没有读取手机任意本地文件的接口）、微信上传（`wx.chooseMessageFile` 从微信聊天选文件，不限类型，手机里的文件可先发给「文件传输助手」）；能否打印由打印服务决定；可预览（图片、Word、Excel、PPT、PDF；其他格式不预览）、选打印方向（自动/纵向/横向）、打印页面（全部/指定页码，如 1-5,8）、份数，「更多设置」里有纸张、单双面、色彩、打印机和打印地址。用 `wx.uploadFile` 以字段 `file` POST 到打印接口 `/api/print`，成功读取 `job_id`，失败显示服务端返回的原因。取值对照 NAS 打印接口：duplex 为 none/long/short，orientation 为 auto/portrait/landscape，color_mode 为 color/mono。
-- 打印地址不写死：由听书服务器的 `GET /api/print/info` 提供本机内网地址；在家直连打印服务，不在同一局域网时自动改走服务器转发 `POST /api/print`（带登录令牌）。需要服务器更新到带打印转发的版本，或在页面里手动填写地址。
+- 新增「飞牛打印」（我的 → 飞牛打印，页面 `pages/chat-file/index`，可返回），按「先预览、再打印」三步走，全部直连 NAS 内网打印服务：
+  1. `POST {打印服务}/api/preview` 上传文件并在 NAS 上转换生成预览（Word / PPT 可能要几十秒，超时 180 秒），得到 `preview_token`、`page_count`；
+  2. `GET {打印服务}/preview/<token>/page/<n>.png` 取每页预览图（先 `wx.downloadFile` 再显示）；
+  3. `POST {打印服务}/upload` 用 `preview_token` 以表单确认打印（请求头 `X-Requested-With: XMLHttpRequest`，不再传文件），成功读取 `job_id`，失败显示服务端 `message`。
+- 选文件两个入口：本地上传（`wx.chooseMedia`，相册/拍照的图片和视频；小程序没有读取手机任意本地文件的接口）、微信上传（`wx.chooseMessageFile`，聊天里的文件，不限类型，手机里的文件可先发给「文件传输助手」）。选完自动生成预览；文件在 NAS 处理完成后，行尾出现「预览」「删除」图标，点预览可翻看全部页。
+- 必须所有文件的预览都生成好才能打印，否则弹窗提示；改了方向 / 纸张 / 打印机后，旧预览需要「更新预览」。每个 `preview_token` 只能打印一次，打印失败后重试会重新生成预览。
+- 可设置：打印方向（自动/纵向/横向）、全部页码或指定页码（如 1-5,8）、份数；更多设置里有纸张、单双面、色彩、打印机和打印服务地址。取值对照 NAS 接口：duplex 为 none/long/short，color_mode 为 color/mono。
+- 打印服务地址不写死：由听书服务器的 `GET /api/print/info` 提供本机内网地址，也可在页面里手动填写（如 `http://192.168.3.11:6310`）。手机需连着家里的 Wi-Fi。
 
 ## [1.0.1]
 
