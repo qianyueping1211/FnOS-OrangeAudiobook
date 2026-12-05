@@ -10,7 +10,7 @@
 - 选文件两个入口：本地上传（`wx.chooseMedia`，相册/拍照的图片和视频；小程序没有读取手机任意本地文件的接口）、微信上传（`wx.chooseMessageFile`，聊天里的文件，不限类型，手机里的文件可先发给「文件传输助手」）。选完自动生成预览；文件在 NAS 处理完成后，行尾出现「预览」「删除」图标，点预览可翻看全部页。
 - 必须所有文件的预览都生成好才能打印，否则弹窗提示；改了方向 / 纸张 / 打印机后，旧预览需要「更新预览」。每个 `preview_token` 只能打印一次，打印失败后重试会重新生成预览。
 - 可设置：打印方向（自动/纵向/横向）、全部页码或指定页码（如 1-5,8）、份数；更多设置里有纸张、单双面、色彩、打印机和打印服务地址。取值对照 NAS 接口：duplex 为 none/long/short，color_mode 为 color/mono。
-- 打印通道：默认用 print 域名（登录地址第一段换成 print，如 `ting.xxx.xx` → `https://print.xxx.xx`，不带端口），请求头 `Authorization: Bearer <令牌>`；「更多设置」手动填地址则直连、不带令牌。
+- 打印自动选线：先试本地 `https://print.xxx.xx:36310/api/ping`（1 秒超时），不通再试远程 `https://print.xxx.xx/api/ping`，标题显示「飞牛打印 - 本地 / 远程」；选中的线路缓存在手机，请求失败时自动重新检测并重试一次；两条都 401 提示令牌不对，都连不上提示 NAS 不在线。请求头 `Authorization: Bearer <令牌>`（令牌由听书后端 `GET /api/print/token` 提供）。小程序后台要把 `https://print.xxx.xx:36310` 和 `https://print.xxx.xx` 都加入 request / uploadFile / downloadFile 合法域名。「更多设置」手动填内网地址则直连、不带令牌、不自动选线。
 
 ## [1.0.1]
 

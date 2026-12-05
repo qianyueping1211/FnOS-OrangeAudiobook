@@ -13,6 +13,7 @@ const MORE = {
   duplex: [['默认', ''], ['单面', 'none'], ['双面（长边翻转）', 'long'], ['双面（短边翻转）', 'short']],
   color_mode: [['默认', ''], ['彩色', 'color'], ['黑白', 'mono']]
 }
+const LINES = { local: '本地', remote: '远程' }
 const MAX_FILES = 9
 const PREVIEW_TIMEOUT = 300000  // 转换最长等待 5 分钟
 
@@ -115,6 +116,47 @@ Page({
   // ---- 打印地址：默认由听书服务器提供（本机内网地址），也可手动改 ----
   // 打印通道：默认用 print 域名（把登录地址第一段换成 print，例如 ting.xxx.xx → https://print.xxx.xx，不带端口），
   // 令牌由听书服务器保存，登录后从 GET /api/print/info 取；也可在「更多设置」手动填内网地址直连。
+  lineBase(k) { return 'https://' + this.host + (k === 'local' ? ':36310' : '') },
+  applyLine(k) {
+    this.line = k
+    wx.setStorageSync('printLine', { host: this.host, k })
+    wx.setNavigationBarTitle({ title: '飞牛打印 - ' + LINES[k] })
+    this.lineErr = ''
+    this.setData({ base: this.lineBase(k), urlNote: LINES[k] + '线路（令牌来自' + this.tokenFrom + '）' }, () => this.calc())
+  },
+  // 探测 /api/ping：ok=通，auth=401 令牌不对，down=连不上；超时 1 秒
+  probeLine(base) {
+    return new Promise(resolve => {
+      wx.request({
+        url: base + '/api/ping',
+        method: 'GET',
+        timeout: 1000,
+        header: { Authorization: 'Bearer ' + this.token },
+        success: res => resolve(res.statusCode >= 200 && res.statusCode < 300 ? 'ok' : (res.statusCode === 401 ? 'auth' : 'down')),
+        fail: () => resolve('down')
+      })
+    })
+  },
+  // 先试本地（:36310），不通再试远程；返回是否找到可用线路
+  async detectLine() {
+    let auth = false
+    for (const k of ['local', 'remote']) {
+      const r = await this.probeLine(this.lineBase(k))
+      if (r === 'ok') { this.applyLine(k); return true }
+      if (r === 'auth') auth = true
+    }
+    wx.removeStorageSync('printLine')
+    this.lineErr = auth ? '打印令牌不对，请检查听书设置里的打印服务 token' : '连不上 NAS，请确认 NAS 在线'
+    this.setData({ base: '', urlNote: this.lineErr })
+    this.calc()
+    return false
+  },
+  // 请求失败（网络层）后重新检测线路，最多一次
+  async redetect() {
+    if (this.data.base && wx.getStorageSync('printBase')) return false
+    wx.removeStorageSync('printLine')
+    return this.detectLine()
+  },
   async loadBase() {
     const custom = wx.getStorageSync('printBase')
     if (custom) {
@@ -131,9 +173,15 @@ Page({
     this.tokenFrom = fromServer ? '听书服务器' : (wx.getStorageSync('printToken') ? '本机缓存' : '无')
     this.token = token
     const url = (info && info.url) || printUrlFrom(api.base())
-    if (!url) this.setData({ base: '', urlNote: '无法从登录地址推出打印域名，请在「更多设置」手动填写' })
-    else if (!token) this.setData({ base: url, urlNote: '没有取到打印令牌，请到听书设置里填写打印服务 token' })
-    else this.setData({ base: url, urlNote: '经打印域名访问（令牌来自' + this.tokenFrom + '）' })
+    this.host = url ? url.replace(/^https?:\/\//i, '').replace(/[:\/].*$/, '') : ''
+    if (!this.host) this.setData({ base: '', urlNote: '无法从登录地址推出打印域名，请在「更多设置」手动填写' })
+    else if (!token) this.setData({ base: '', urlNote: '没有取到打印令牌，请到听书设置里填写打印服务 token' })
+    else {
+      // 线路：本地 https://域名:36310 或远程 https://域名；选中的线路缓存在本机，请求失败时重新检测
+      const cached = wx.getStorageSync('printLine')
+      if (cached && cached.host === this.host && LINES[cached.k]) this.applyLine(cached.k)
+      else await this.detectLine()
+    }
     this.calc()
   },
   routes(token, n) {
@@ -306,7 +354,11 @@ Page({
         })
       })
       if (this.gone || !this.file(id)) return null
-      if (res.netErr) { if (++errs >= 5) return { ok: false, msg: res.netErr }; continue }
+      if (res.netErr) {
+        if (++errs === 2 && await this.redetect()) continue
+        if (errs >= 5) return { ok: false, msg: res.netErr }
+        continue
+      }
       errs = 0
       let j = res.data
       if (typeof j === 'string') j = parseJson(j)
@@ -325,7 +377,7 @@ Page({
     const f0 = this.file(id)
     if (!f0) return
     if (this.baseReady) await this.baseReady
-    if (!this.data.base) return this.upd(id, { status: 'fail', msg: '还没有可用的打印地址，请稍后重试，或在「更多设置」手动填写' })
+    if (!this.data.base) return this.upd(id, { status: 'fail', msg: this.lineErr || '还没有可用的打印地址，请稍后重试，或在「更多设置」手动填写' })
     const sig = this.sig()
     this.upd(id, { status: 'previewing', stage: '文件上传中…', msg: '', token: '', pageCount: 0, pages: [], stale: false })
     this.curId = id
@@ -353,6 +405,7 @@ Page({
       }
     })
     let up = await send(this.routes().preview, true)
+    if (!up.ok && !up.status && this.file(id) && await this.redetect()) up = await send(this.routes().preview, true)
     if (!up.ok && up.status === 404 && this.file(id)) up = await send(this.routes().preview.replace(/\/async$/, ''), false)
     this.curId = 0
     if (!this.file(id)) return
@@ -366,14 +419,17 @@ Page({
   },
 
   // ---- ② 下载并显示预览页 ----
-  downloadPage(token, n) {
+  downloadPage(token, n, retried) {
     return new Promise(resolve => {
       wx.downloadFile({
         url: this.routes(token, n).page,
         header: this.routes().header,
         timeout: 60000,
         success: res => resolve(res.statusCode === 200 ? res.tempFilePath : ''),
-        fail: () => resolve('')
+        fail: async () => {
+          if (!retried && await this.redetect()) resolve(await this.downloadPage(token, n, true))
+          else resolve('')
+        }
       })
     })
   },
@@ -421,7 +477,7 @@ Page({
   },
 
   // ---- ③ 确认打印（用预览令牌，表单提交，不再传文件）----
-  confirm(f) {
+  confirm(f, retried) {
     const d = this.data
     const data = { preview_token: f.token, copies: String(d.copies), orientation: d.orient }
     if (d.rangeMode === 'custom') data.page_range = this.normalizedRange()
@@ -442,7 +498,10 @@ Page({
           if (res.statusCode >= 200 && res.statusCode < 300 && j && j.success === true) resolve({ ok: true, jobId: j.job_id })
           else resolve({ ok: false, msg: msgOf(res) })
         },
-        fail: err => resolve({ ok: false, msg: failText(err) })
+        fail: async err => {
+          if (!retried && await this.redetect()) resolve(await this.confirm(f, true))
+          else resolve({ ok: false, msg: failText(err) })
+        }
       })
     })
   },
