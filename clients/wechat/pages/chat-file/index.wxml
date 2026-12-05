@@ -3,11 +3,9 @@
   <view class="src">
     <view class="srcbtn {{busy ? 'dis' : ''}}" bindtap="pickLocal">
       <view class="st1">本地上传</view>
-      <view class="sub">相册 / 拍照</view>
     </view>
     <view class="srcbtn {{busy ? 'dis' : ''}}" bindtap="pickWechat">
       <view class="st1">微信上传</view>
-      <view class="sub">微信聊天中的文件</view>
     </view>
   </view>
 
