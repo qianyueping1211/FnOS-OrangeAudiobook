@@ -124,28 +124,10 @@ Page({
     const token = cfg.printToken || ''
     this.token = token
     const url = (info && info.url) || printUrlFrom(api.base())
-    // 先试内网地址，能连上就直连；连不上再用域名
-    if (cfg.printLan && await this.probe(cfg.printLan)) {
-      this.setData({ base: cfg.printLan, urlNote: '已连上内网地址，直连' })
-      this.calc()
-      return
-    }
     if (!url) this.setData({ base: '', urlNote: '无法从登录地址推出打印域名，请在「更多设置」手动填写' })
     else if (!token) this.setData({ base: url, urlNote: '听书服务器还没有设置打印令牌（PRINT_TOKEN），打印可能被拒绝' })
     else this.setData({ base: url, urlNote: '经打印域名访问，在外面也能用' })
     this.calc()
-  },
-  probe(base) {
-    return new Promise(resolve => {
-      wx.request({
-        url: base + '/',
-        method: 'GET',
-        timeout: 2000,
-        // 只要有任何 HTTP 响应（哪怕 401/404）就说明地址通
-        success: () => resolve(true),
-        fail: () => resolve(false)
-      })
-    })
   },
   routes(token, n) {
     const d = this.data
