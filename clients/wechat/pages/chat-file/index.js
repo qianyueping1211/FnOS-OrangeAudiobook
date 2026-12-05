@@ -1,5 +1,4 @@
 const api = require('../../utils/api')
-const cfg = require('../../config')
 const { toast } = require('../../utils/util')
 
 // 打印流程（打印服务在 NAS 上）：
@@ -115,17 +114,17 @@ Page({
       return
     }
     this.setData({ base: '', urlNote: '正在向听书服务器获取打印令牌…' })
-    // 令牌由听书后端保存：GET /api/print/token → {success, token}；取不到时依次用上次缓存、config.js 里的备用令牌
+    // 令牌由听书后端保存：GET /api/print/token → {success, token}；取不到时用上次从服务器取到并缓存的
     let info = null
     try { info = await api.get('/api/print/token') } catch (e) {}
     const fromServer = (info && info.token) || ''
     if (fromServer) wx.setStorageSync('printToken', fromServer)
-    const token = fromServer || wx.getStorageSync('printToken') || cfg.printToken || ''
-    this.tokenFrom = fromServer ? '听书服务器' : (wx.getStorageSync('printToken') ? '本机缓存' : '备用令牌')
+    const token = fromServer || wx.getStorageSync('printToken') || ''
+    this.tokenFrom = fromServer ? '听书服务器' : (wx.getStorageSync('printToken') ? '本机缓存' : '无')
     this.token = token
     const url = (info && info.url) || printUrlFrom(api.base())
     if (!url) this.setData({ base: '', urlNote: '无法从登录地址推出打印域名，请在「更多设置」手动填写' })
-    else if (!token) this.setData({ base: url, urlNote: '听书服务器还没有设置打印令牌（PRINT_TOKEN），打印可能被拒绝' })
+    else if (!token) this.setData({ base: url, urlNote: '没有取到打印令牌，请到听书设置里填写打印服务 token' })
     else this.setData({ base: url, urlNote: '经打印域名访问（令牌来自' + this.tokenFrom + '）' })
     this.calc()
   },
