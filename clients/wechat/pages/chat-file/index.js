@@ -125,17 +125,31 @@ Page({
     this.setData({ base: this.lineBase(k), urlNote: LINES[k] + '线路（令牌来自' + this.tokenFrom + '）' }, () => this.calc())
   },
   // 探测 /api/ping：ok=通，auth=401 令牌不对，down=连不上；超时 1 秒
-  probeLine(base) {
+  probeLine(base, timeout) {
     return new Promise(resolve => {
       wx.request({
         url: base + '/api/ping',
         method: 'GET',
-        timeout: 1000,
+        timeout,
         header: { Authorization: 'Bearer ' + this.token },
-        success: res => resolve(res.statusCode >= 200 && res.statusCode < 300 ? 'ok' : (res.statusCode === 401 ? 'auth' : 'down')),
-        fail: () => resolve('down')
+        success: res => resolve({ r: res.statusCode >= 200 && res.statusCode < 300 ? 'ok' : (res.statusCode === 401 ? 'auth' : 'down'), why: 'HTTP ' + res.statusCode }),
+        fail: err => resolve({ r: 'down', why: ((err && err.errMsg) || '连不上').replace(/^request:fail\s*/, '') })
       })
     })
+  },
+  // 先试本地（:36310，1 秒），不通再试远程（3 秒，要走 TLS 和反向代理）；返回是否找到可用线路
+  async detectLine() {
+    let auth = false
+    const why = []
+    for (const k of ['local', 'remote']) {
+      const { r, why: w } = await this.probeLine(this.lineBase(k), k === 'local' ? 1000 : 3000)
+      if (r === 'ok') { this.applyLine(k); return true }
+      if (r === 'auth') auth = true
+      why.push(LINES[k] + '：' + w)
+    }
+    wx.removeStorageSync('printLine')
+    this.noLine((auth ? '打印令牌不对，请检查听书设置里的打印服务 token' : '连不上 NAS，请确认 NAS 在线') + '\n' + why.join('\n'))
+    return false
   },
   // 没有可用线路：标题显示「未连接」，并提示原因
   noLine(msg) {
@@ -144,18 +158,6 @@ Page({
     this.setData({ base: '', urlNote: msg })
     this.calc()
     wx.showModal({ title: '打印服务未连接', content: msg, showCancel: false, confirmText: '知道了', confirmColor: '#f97316' })
-  },
-  // 先试本地（:36310），不通再试远程；返回是否找到可用线路
-  async detectLine() {
-    let auth = false
-    for (const k of ['local', 'remote']) {
-      const r = await this.probeLine(this.lineBase(k))
-      if (r === 'ok') { this.applyLine(k); return true }
-      if (r === 'auth') auth = true
-    }
-    wx.removeStorageSync('printLine')
-    this.noLine(auth ? '打印令牌不对，请检查听书设置里的打印服务 token' : '连不上 NAS，请确认 NAS 在线')
-    return false
   },
   // 请求失败（网络层）后重新检测线路，最多一次
   async redetect() {
