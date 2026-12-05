@@ -1,7 +1,8 @@
 .src { display: flex; justify-content: space-between; }
-.srcbtn { width: 48.5%; padding: 36rpx 16rpx 30rpx; border-radius: 28rpx; background: #fff; text-align: center; box-shadow: 0 4rpx 20rpx rgba(0,0,0,.05); }
-.srcbtn:active { background: rgba(249,115,22,.08); }
-.st1 { font-size: 32rpx; font-weight: 700; margin-top: 8rpx; }
+.srcbtn { width: 48.5%; height: 96rpx; border-radius: 999rpx; background: var(--orange); color: #fff; display: flex; align-items: center; justify-content: center; box-shadow: 0 6rpx 18rpx rgba(249,115,22,.28); }
+.srcbtn:active { opacity: .85; }
+.srcbtn.dis { opacity: .5; }
+.st1 { font-size: 32rpx; font-weight: 700; line-height: 1; color: #fff; }
 .ext { width: 76rpx; height: 76rpx; border-radius: 18rpx; background: rgba(249,115,22,.12); color: var(--orange); font-size: 22rpx; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-right: 20rpx; flex-shrink: 0; }
 .fname { font-size: 29rpx; }
 .st { font-size: 24rpx; }
