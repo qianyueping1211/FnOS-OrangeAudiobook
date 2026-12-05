@@ -6,6 +6,7 @@ use crate::api::handlers::media::stream::{
 };
 use crate::api::handlers::{
     COVER_BODY_LIMIT,
+    PRINT_BODY_LIMIT,
     add_bookmark,
     add_favorite,
     add_source_book,
@@ -106,6 +107,7 @@ use crate::api::handlers::{
     merge_books,
     move_chapters,
     // Proxy API
+    print_proxy,
     proxy_cover,
     refresh_book_files,
     reload_plugin,
@@ -540,6 +542,15 @@ pub fn build_api_routes(state: AppState) -> Router {
         .route("/api/cache", get(get_cache_list).delete(clear_all_caches))
         // Proxy API endpoints
         .route("/api/proxy/cover", get(proxy_cover))
+        // Print proxy: forwards to the print service on this machine
+        .route(
+            "/api/print",
+            post(print_proxy).layer(DefaultBodyLimit::max(PRINT_BODY_LIMIT)),
+        )
+        .route(
+            "/api/v1/print",
+            post(print_proxy).layer(DefaultBodyLimit::max(PRINT_BODY_LIMIT)),
+        )
         // Audio streaming endpoints
         .route(
             "/api/stream/:chapterId",
