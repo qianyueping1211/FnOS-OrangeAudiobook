@@ -1,7 +1,9 @@
 const api = require('../../utils/api')
 const { toast } = require('../../utils/util')
 
-// 打印流程（均为内网打印服务，手机需和 NAS 在同一 Wi-Fi）：
+// 打印流程（打印服务在 NAS 上）：
+// 默认经听书服务器转发（/api/print/preview、/api/print/page/<token>/<n>、/api/print/upload，需登录），
+// 在外面也能用；手动填内网地址时手机直连 NAS：
 //   ① POST {base}/api/preview  上传文件并生成预览 → preview_token / page_count
 //   ② GET  {base}/preview/<token>/page/<n>.png     每页预览图（先 downloadFile 再显示）
 //   ③ POST {base}/upload       用 preview_token 确认打印（表单，不再传文件；每个 token 只能打印一次）
@@ -94,19 +96,31 @@ Page({
   onUnload() { this.gone = true; if (this.task) { try { this.task.abort() } catch (e) {} } },
 
   // ---- 打印地址：默认由听书服务器提供（本机内网地址），也可手动改 ----
-  async loadBase() {
+  // 默认经听书服务器转发（在外面也能用）；在「更多设置」手动填内网地址则手机直连（家里更快）
+  loadBase() {
     const custom = wx.getStorageSync('printBase')
-    if (custom) return this.setData({ base: custom, urlInput: custom, urlNote: '手动填写' }, () => this.calc())
-    this.setData({ urlNote: '正在向听书服务器获取…' })
-    try {
-      const r = await api.get('/api/print/info')
-      const b = originOf(r && r.upload_url)
-      if (b) this.setData({ base: b, urlInput: b, urlNote: '由听书服务器提供' })
-      else this.setData({ base: '', urlNote: '服务器没有给出打印地址，请手动填写' })
-    } catch (e) {
-      this.setData({ base: '', urlNote: '没能从听书服务器获取，请先更新服务器或手动填写' })
-    }
+    if (custom) this.setData({ base: custom, urlInput: custom, urlNote: '手机直连，需连着同一个 Wi-Fi' })
+    else this.setData({ base: '', urlInput: '', urlNote: '经听书服务器转发，在外面也能用' })
     this.calc()
+  },
+  // 三个接口的地址与请求头：直连 NAS，或走听书服务器的 /api/print/*
+  routes(token, n) {
+    const d = this.data
+    if (d.base) {
+      return {
+        preview: d.base + '/api/preview',
+        page: d.base + '/preview/' + token + '/page/' + n + '.png',
+        confirm: d.base + '/upload',
+        header: {}
+      }
+    }
+    const h = { Authorization: 'Bearer ' + api.token() }
+    return {
+      preview: api.url('/api/print/preview'),
+      page: api.url('/api/print/page/' + token + '/' + n),
+      confirm: api.url('/api/print/upload'),
+      header: h
+    }
   },
   editUrl() { this.setData({ editingUrl: true, urlInput: this.data.base }) },
   onUrlInput(e) { this.setData({ urlInput: e.detail.value }) },
@@ -244,13 +258,13 @@ Page({
   async makePreview(id) {
     const f0 = this.file(id)
     if (!f0) return
-    if (!this.data.base) return this.upd(id, { status: 'fail', msg: '还没有打印地址，请先在「更多设置」里填写' })
     const sig = this.sig()
     this.upd(id, { status: 'previewing', msg: '', token: '', pageCount: 0, pages: [], stale: false })
     this.curId = id
     const r = await new Promise(resolve => {
       this.task = wx.uploadFile({
-        url: this.data.base + '/api/preview',
+        url: this.routes().preview,
+        header: this.routes().header,
         filePath: f0.path,
         name: 'file',
         formData: this.previewForm(),
@@ -279,7 +293,8 @@ Page({
   downloadPage(token, n) {
     return new Promise(resolve => {
       wx.downloadFile({
-        url: this.data.base + '/preview/' + token + '/page/' + n + '.png',
+        url: this.routes(token, n).page,
+        header: this.routes().header,
         timeout: 60000,
         success: res => resolve(res.statusCode === 200 ? res.tempFilePath : ''),
         fail: () => resolve('')
@@ -348,10 +363,10 @@ Page({
     if (d.printer.trim()) data.printer = d.printer.trim()
     return new Promise(resolve => {
       wx.request({
-        url: d.base + '/upload',
+        url: this.routes().confirm,
         method: 'POST',
         timeout: 60000,
-        header: { 'X-Requested-With': 'XMLHttpRequest', 'content-type': 'application/x-www-form-urlencoded' },
+        header: Object.assign({ 'X-Requested-With': 'XMLHttpRequest', 'content-type': 'application/x-www-form-urlencoded' }, this.routes().header),
         data,
         success: res => {
           const j = parseJson(res.data)

@@ -48,13 +48,13 @@ pages/                         home shelf search book player playlists playlist 
 
 ## 飞牛打印
 
-「我的 → 飞牛打印」，手机直连 NAS 内网的打印服务（需连着同一个 Wi-Fi），流程是先预览、再打印：
+「我的 → 飞牛打印」，默认经听书服务器转发到 NAS 上的打印服务（在外面也能用），流程是先预览、再打印：
 
 1. `POST {打印服务}/api/preview`：上传文件（字段 `file`，可选 `printer`、`paper_size`、`orientation`），在 NAS 上转换并生成预览，返回 `preview_token`、`page_count` 等；
 2. `GET {打印服务}/preview/<token>/page/<n>.png`：每页预览图；
 3. `POST {打印服务}/upload`：用 `preview_token` 确认打印（表单；`copies`、`orientation`、`page_range`、`paper_size`、`duplex`、`color_mode`、`printer`），成功 `{"success": true, "job_id": 123}`，失败 `{"success": false, "message": "原因"}`。
 
 - 选文件：本地上传（相册/拍照）、微信上传（聊天里的文件，不限格式）。必须所有文件的预览都生成好才能打印。
-- 微信允许小程序访问同一局域网内的 IP，无需配置合法域名、也不要求 https。
-- 打印服务地址默认由听书服务器的 `GET /api/print/info` 提供（后端 PR #5），也可在页面「更多设置」里手动填写；容器等环境识别不出正确内网 IP 时，服务器设置环境变量 `PRINT_PUBLIC_URL`。
+- 默认走听书服务器转发：`POST /api/print/preview`、`GET /api/print/page/<token>/<n>`、`POST /api/print/upload`（登录后可用，后端再转给本机 `127.0.0.1:6310`，可用环境变量 `PRINT_SERVICE_URL` 改）。需要把听书域名加入小程序 uploadFile / downloadFile / request 合法域名。
+- 在「更多设置」手动填内网地址（如 `http://192.168.3.11:6310`）则手机直连 NAS：同一局域网内无需合法域名、不要求 https，但要连着同一个 Wi-Fi。
 - 选项取值定义在 `pages/chat-file/index.js` 顶部。
