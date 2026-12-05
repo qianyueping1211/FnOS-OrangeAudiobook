@@ -133,7 +133,8 @@ Page({
         method: 'GET',
         timeout,
         header: { Authorization: 'Bearer ' + this.token },
-        success: res => resolve({ r: res.statusCode >= 200 && res.statusCode < 300 ? 'ok' : (res.statusCode === 401 ? 'auth' : 'down'), why: 'HTTP ' + res.statusCode }),
+        // 只检测地址能不能连上：有任何 HTTP 响应（哪怕 401、404）都算通
+        success: res => resolve({ r: 'ok', why: 'HTTP ' + res.statusCode }),
         fail: err => resolve({ r: 'down', why: ((err && err.errMsg) || '连不上').replace(/^request:fail\s*/, '') })
       })
     })
@@ -149,7 +150,7 @@ Page({
       why.push(LINES[k] + '：' + w)
     }
     wx.removeStorageSync('printLine')
-    this.noLine((auth ? '打印令牌不对，请检查听书设置里的打印服务 token' : '连不上 NAS，请确认 NAS 在线') + '\n' + why.join('\n'))
+    this.noLine('连不上 NAS，请确认 NAS 在线' + '\n' + why.join('\n'))
     return false
   },
   // 没有可用线路：标题显示「未连接」，并提示原因
