@@ -17,7 +17,7 @@ fn env_value(name: &str) -> Option<String> {
         .filter(|value| !value.is_empty())
 }
 
-/// GET /api/print/info - token for the print domain and, optionally, the print URL.
+/// GET /api/print/token (alias: /api/print/info) - token for the print domain and, optionally, the print URL.
 ///
 /// `PRINT_TOKEN` is the secret the reverse proxy checks (request header `X-Print-Token`).
 /// `PRINT_PUBLIC_URL` (optional, e.g. `https://print.example.com`) overrides the address the

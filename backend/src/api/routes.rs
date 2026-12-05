@@ -544,6 +544,8 @@ pub fn build_api_routes(state: AppState) -> Router {
         // Print access token for signed-in clients
         .route("/api/print/info", get(print_info))
         .route("/api/v1/print/info", get(print_info))
+        .route("/api/print/token", get(print_info))
+        .route("/api/v1/print/token", get(print_info))
         // Audio streaming endpoints
         .route(
             "/api/stream/:chapterId",
