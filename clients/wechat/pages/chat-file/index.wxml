@@ -106,7 +106,7 @@
         <text class="sub">打印通道</text>
         <text wx:if="{{!editingUrl}}" class="more" bindtap="editUrl">修改</text>
       </view>
-      <view wx:if="{{!editingUrl}}" class="urltext">{{base || '听书服务器转发'}}</view>
+      <view wx:if="{{!editingUrl}}" class="urltext">{{base || '未获取'}}</view>
       <view wx:if="{{!editingUrl}}" class="sub" style="margin-top:6rpx">{{urlNote}}</view>
       <block wx:else>
         <input class="urlin" value="{{urlInput}}" bindinput="onUrlInput" placeholder="内网直连，例如 http://192.168.3.11:6310" placeholder-class="ph" />
@@ -121,7 +121,7 @@
   <view class="btn go {{busy ? 'dis' : (canPrint ? '' : 'soft')}}" bindtap="print">{{busy ? '正在提交…' : '开始打印'}}</view>
   <view class="sub tip">
     <text wx:if="{{pendingCount}}">{{readyCount}} / {{pendingCount}} 个文件预览已生成，全部生成后才能打印</text>
-    <text wx:else>选文件后会先生成预览，确认无误再打印；在外面也能用（经听书服务器转发）</text>
+    <text wx:else>选文件后会先生成预览，确认无误再打印；在外面也能用</text>
   </view>
   <view class="safe-bottom"></view>
 </view>

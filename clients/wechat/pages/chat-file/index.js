@@ -1,10 +1,8 @@
 const api = require('../../utils/api')
-const cfg = require('../../config')
 const { toast } = require('../../utils/util')
 
 // 打印流程（打印服务在 NAS 上）：
-// 默认经听书服务器转发（/api/print/preview、/api/print/page/<token>/<n>、/api/print/upload，需登录），
-// 在外面也能用；手动填内网地址时手机直连 NAS：
+// 默认走 print 域名（反向代理到 NAS 6310，请求头 X-Print-Token），在外面也能用；手动填内网地址时手机直连：
 //   ① POST {base}/api/preview  上传文件并生成预览 → preview_token / page_count
 //   ② GET  {base}/preview/<token>/page/<n>.png     每页预览图（先 downloadFile 再显示）
 //   ③ POST {base}/upload       用 preview_token 确认打印（表单，不再传文件；每个 token 只能打印一次）
@@ -31,6 +29,16 @@ function fmtSize(n) {
 function extOf(name) {
   const m = /\.([A-Za-z0-9]+)$/.exec(name || '')
   return m ? m[1].toUpperCase().slice(0, 4) : ''
+}
+// ting.xxx.xx → https://print.xxx.xx（三段以上换掉第一段，否则直接加 print.），不带端口
+function printUrlFrom(server) {
+  const m = /^https?:\/\/([^\/:?#]+)/i.exec(server || '')
+  if (!m) return ''
+  const parts = m[1].split('.')
+  if (parts.length < 2 || /^\d+$/.test(parts[parts.length - 1])) return ''
+  if (parts.length >= 3) parts[0] = 'print'
+  else parts.unshift('print')
+  return 'https://' + parts.join('.')
 }
 function originOf(u) {
   const m = /^(https?:\/\/[^\/\s?#]+)/i.exec(u || '')
@@ -97,31 +105,34 @@ Page({
   onUnload() { this.gone = true; if (this.task) { try { this.task.abort() } catch (e) {} } },
 
   // ---- 打印地址：默认由听书服务器提供（本机内网地址），也可手动改 ----
-  // 默认经听书服务器转发（在外面也能用）；在「更多设置」手动填内网地址则手机直连（家里更快）
-  loadBase() {
+  // 打印通道：默认用 print 域名（把登录地址第一段换成 print，例如 ting.xxx.xx → https://print.xxx.xx，不带端口），
+  // 令牌由听书服务器保存，登录后从 GET /api/print/info 取；也可在「更多设置」手动填内网地址直连。
+  async loadBase() {
     const custom = wx.getStorageSync('printBase')
-    if (custom) this.setData({ base: custom, urlInput: custom, urlNote: '手机直连，需连着同一个 Wi-Fi' })
-    else if (cfg.printDirect && cfg.printToken) this.setData({ base: cfg.printDirect, urlInput: '', urlNote: '经打印域名直连，在外面也能用' })
-    else this.setData({ base: '', urlInput: '', urlNote: '经听书服务器转发，在外面也能用' })
+    if (custom) {
+      this.setData({ base: custom, urlInput: custom, urlNote: '手机直连，需连着同一个 Wi-Fi' }, () => this.calc())
+      return
+    }
+    this.setData({ base: '', urlNote: '正在向听书服务器获取打印令牌…' })
+    let info = null
+    try { info = await api.get('/api/print/info') } catch (e) {}
+    const token = (info && info.token) || wx.getStorageSync('printToken') || ''
+    if (info && info.token) wx.setStorageSync('printToken', info.token)
+    this.token = token
+    const url = (info && info.url) || printUrlFrom(api.base())
+    if (!url) this.setData({ base: '', urlNote: '无法从登录地址推出打印域名，请在「更多设置」手动填写' })
+    else if (!token) this.setData({ base: url, urlNote: '听书服务器还没有设置打印令牌（PRINT_TOKEN），打印可能被拒绝' })
+    else this.setData({ base: url, urlNote: '经打印域名访问，在外面也能用' })
     this.calc()
   },
-  // 三个接口的地址与请求头：直连 NAS，或走听书服务器的 /api/print/*
   routes(token, n) {
     const d = this.data
-    if (d.base) {
-      return {
-        preview: d.base + '/api/preview',
-        page: d.base + '/preview/' + token + '/page/' + n + '.png',
-        confirm: d.base + '/upload',
-        header: d.base === cfg.printDirect ? { 'X-Print-Token': cfg.printToken } : {}
-      }
-    }
-    const h = { Authorization: 'Bearer ' + api.token() }
+    const header = d.base && !wx.getStorageSync('printBase') && this.token ? { 'X-Print-Token': this.token } : {}
     return {
-      preview: api.url('/api/print/preview'),
-      page: api.url('/api/print/page/' + token + '/' + n),
-      confirm: api.url('/api/print/upload'),
-      header: h
+      preview: d.base + '/api/preview',
+      page: d.base + '/preview/' + token + '/page/' + n + '.png',
+      confirm: d.base + '/upload',
+      header
     }
   },
   editUrl() { this.setData({ editingUrl: true, urlInput: this.data.base }) },
@@ -260,6 +271,7 @@ Page({
   async makePreview(id) {
     const f0 = this.file(id)
     if (!f0) return
+    if (!this.data.base) return this.upd(id, { status: 'fail', msg: '还没有可用的打印地址，请稍后重试，或在「更多设置」手动填写' })
     const sig = this.sig()
     this.upd(id, { status: 'previewing', msg: '', token: '', pageCount: 0, pages: [], stale: false })
     this.curId = id
