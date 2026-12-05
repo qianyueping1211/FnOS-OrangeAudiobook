@@ -1,17 +1,19 @@
 const api = require('../../utils/api')
-const { toast, requireLogin } = require('../../utils/util')
+const { toast } = require('../../utils/util')
 
-// ---- 打印选项（值是发给打印服务的字符串；第一项“默认”表示不发送，交给打印机/服务端决定）----
-// 若打印服务实际接受的取值不同，只需改这里。
-const OPTIONS = {
-  paper_size: [['默认', ''], ['A4', 'A4'], ['A3', 'A3'], ['A5', 'A5'], ['B5', 'B5'], ['Letter', 'Letter'], ['Legal', 'Legal']],
-  orientation: [['默认', ''], ['自动', 'auto'], ['纵向', 'portrait'], ['横向', 'landscape']],
+// 打印选项（值就是发给打印服务的字符串）。取值对照 NAS 打印接口：
+// orientation: auto / portrait / landscape；duplex: none / long / short；color_mode: color / mono
+const ORIENT = [['auto', '自动'], ['portrait', '纵向'], ['landscape', '横向']]
+const MORE = {
+  paper_size: [['默认（A4）', ''], ['A4', 'A4'], ['A3', 'A3'], ['A5', 'A5'], ['B5', 'B5'], ['Letter', 'Letter'], ['Legal', 'Legal']],
   duplex: [['默认', ''], ['单面', 'none'], ['双面（长边翻转）', 'long'], ['双面（短边翻转）', 'short']],
   color_mode: [['默认', ''], ['彩色', 'color'], ['黑白', 'mono']]
 }
 const MAX_FILES = 9
+const IMG_EXT = ['JPG', 'JPEG', 'PNG', 'GIF', 'WEBP', 'BMP', 'HEIC']
+const DOC_EXT = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx']
 
-function labels(key) { return OPTIONS[key].map(o => o[0]) }
+function labels(key) { return MORE[key].map(o => o[0]) }
 
 function fmtSize(n) {
   n = Number(n) || 0
@@ -22,13 +24,12 @@ function fmtSize(n) {
 
 function extOf(name) {
   const m = /\.([A-Za-z0-9]+)$/.exec(name || '')
-  return m ? m[1].toUpperCase().slice(0, 4) : '文件'
+  return m ? m[1].toUpperCase().slice(0, 4) : ''
 }
 
-// 从失败响应里取原因：优先 JSON 里的 error/message，否则原文
+// 失败原因：优先取服务端 JSON 里的 error / message，否则原文
 function errorText(res) {
   if (res.statusCode === 401) return '登录已过期，请退出后重新登录'
-  if (res.statusCode === 404 || res.statusCode === 405) return '听书服务器还不支持打印转发，请先把服务器更新到带打印功能的版本'
   let t = ''
   try {
     const j = JSON.parse(res.data)
@@ -40,44 +41,76 @@ function errorText(res) {
 
 function failText(err) {
   const m = (err && err.errMsg) || ''
-  if (/domain list/i.test(m)) return '服务器域名不在小程序合法域名内，请在小程序后台配置 uploadFile 合法域名'
+  if (/domain list/i.test(m)) return '手机访问不了这个地址：请确认已连上和打印服务同一个 Wi-Fi；部分手机需在体验版右上角「···→打开调试」'
   if (/abort/i.test(m)) return '已取消'
-  if (/timeout/i.test(m)) return '连接超时，请检查网络'
-  if (/fail/i.test(m)) return '无法连接听书服务器：' + m.replace(/^uploadFile:fail\s*/, '')
+  if (/timeout/i.test(m)) return '连接超时，请确认手机和打印服务在同一局域网'
+  if (/fail/i.test(m)) return '无法连接打印服务：' + m.replace(/^uploadFile:fail\s*/, '')
   return m || '上传失败'
 }
 
 Page({
   data: {
     files: [],
-    printer: '',
-    copies: 1,
+    orient: 'auto',
+    orients: ORIENT.map(o => ({ v: o[0], t: o[1] })),
+    rangeMode: 'all',
     pageRange: '',
-    sel: { paper_size: 0, orientation: 0, duplex: 0, color_mode: 0 },
-    L: { paper_size: labels('paper_size'), orientation: labels('orientation'), duplex: labels('duplex'), color_mode: labels('color_mode') },
-    showOpts: true,
+    copies: 1,
+    sel: { paper_size: 0, duplex: 0, color_mode: 0 },
+    L: { paper_size: labels('paper_size'), duplex: labels('duplex'), color_mode: labels('color_mode') },
+    printer: '',
+    showMore: false,
+    printUrl: '',
+    urlInput: '',
+    urlNote: '',
+    editingUrl: false,
     busy: false
   },
 
-  onLoad() { requireLogin() },
+  onLoad() { this.loadUrl() },
   onUnload() { if (this.task) { try { this.task.abort() } catch (e) {} } },
 
-  // ---- 选文件 ----
-  choose() {
+  // ---- 选文件：本地上传（相册/拍照）与 微信上传（聊天文件）----
+  addFiles(list) {
+    const files = this.data.files.slice()
+    list.forEach(f => {
+      if (files.length >= MAX_FILES || files.some(x => x.path === f.path)) return
+      const ext = extOf(f.name)
+      files.push({ path: f.path, name: f.name, size: fmtSize(f.size), ext: ext || '文件', isImage: IMG_EXT.indexOf(ext) >= 0, status: 'wait', msg: '' })
+    })
+    this.setData({ files })
+  },
+  left() {
+    const n = MAX_FILES - this.data.files.length
+    if (n <= 0) toast('一次最多 ' + MAX_FILES + ' 个文件')
+    return n
+  },
+  pickLocal() {
     if (this.data.busy) return
-    const left = MAX_FILES - this.data.files.length
-    if (left <= 0) return toast('一次最多 ' + MAX_FILES + ' 个文件')
-    wx.chooseMessageFile({
-      count: left,
-      type: 'file',
+    const n = this.left()
+    if (n <= 0) return
+    wx.chooseMedia({
+      count: n,
+      mediaType: ['image'],
+      sourceType: ['album', 'camera'],
       success: r => {
-        const files = this.data.files.slice()
-        ;(r.tempFiles || []).forEach(f => {
-          if (files.some(x => x.path === f.path)) return
-          files.push({ path: f.path, name: f.name || '未命名', size: fmtSize(f.size), ext: extOf(f.name), status: 'wait', msg: '' })
-        })
-        this.setData({ files })
+        const base = this.data.files.length
+        this.addFiles((r.tempFiles || []).map((f, i) => {
+          const m = /\.([A-Za-z0-9]+)$/.exec(f.tempFilePath || '')
+          return { path: f.tempFilePath, name: '照片 ' + (base + i + 1) + '.' + (m ? m[1].toLowerCase() : 'jpg'), size: f.size }
+        }))
       },
+      fail: e => { if (!/cancel/i.test((e && e.errMsg) || '')) toast('选择照片失败') }
+    })
+  },
+  pickWechat() {
+    if (this.data.busy) return
+    const n = this.left()
+    if (n <= 0) return
+    wx.chooseMessageFile({
+      count: n,
+      type: 'file',
+      success: r => this.addFiles((r.tempFiles || []).map(f => ({ path: f.path, name: f.name || '未命名', size: f.size }))),
       fail: e => { if (!/cancel/i.test((e && e.errMsg) || '')) toast('选择文件失败') }
     })
   },
@@ -89,54 +122,115 @@ Page({
   },
   clearFiles() { if (!this.data.busy) this.setData({ files: [] }) },
 
-  // ---- 选项 ----
-  toggleOpts() { this.setData({ showOpts: !this.data.showOpts }) },
-  onPicker(e) {
-    const key = e.currentTarget.dataset.key
-    this.setData({ ['sel.' + key]: Number(e.detail.value) })
+  // ---- 预览：图片直接看大图，文档用系统方式打开 ----
+  preview(e) {
+    const f = this.data.files[e.currentTarget.dataset.i]
+    if (!f) return
+    if (f.isImage) {
+      const imgs = this.data.files.filter(x => x.isImage).map(x => x.path)
+      wx.previewImage({ urls: imgs, current: f.path })
+      return
+    }
+    const t = f.ext.toLowerCase()
+    if (DOC_EXT.indexOf(t) < 0) return toast('这种格式不支持预览，可直接打印')
+    wx.openDocument({ filePath: f.path, fileType: t, showMenu: false, fail: () => toast('预览失败') })
   },
-  onPrinter(e) { this.setData({ printer: e.detail.value }) },
+
+  // ---- 打印设置 ----
+  setOrient(e) { this.setData({ orient: e.currentTarget.dataset.v }) },
+  setRange(e) { this.setData({ rangeMode: e.currentTarget.dataset.v }) },
   onRange(e) { this.setData({ pageRange: e.detail.value }) },
   minus() { this.setData({ copies: Math.max(1, this.data.copies - 1) }) },
   plus() { this.setData({ copies: Math.min(99, this.data.copies + 1) }) },
+  toggleMore() { this.setData({ showMore: !this.data.showMore }) },
+  onPicker(e) { this.setData({ ['sel.' + e.currentTarget.dataset.key]: Number(e.detail.value) }) },
+  onPrinter(e) { this.setData({ printer: e.detail.value }) },
 
+  // ---- 打印地址：默认由听书服务器提供（本机内网地址），也可手动改 ----
+  async loadUrl() {
+    const custom = wx.getStorageSync('printUrl')
+    if (custom) return this.setData({ printUrl: custom, urlInput: custom, urlNote: '手动填写' })
+    this.setData({ urlNote: '正在向听书服务器获取…' })
+    try {
+      const r = await api.get('/api/print/info')
+      if (r && r.upload_url) this.setData({ printUrl: r.upload_url, urlInput: r.upload_url, urlNote: '由听书服务器提供' })
+      else this.setData({ printUrl: '', urlNote: '服务器没有给出打印地址，请手动填写' })
+    } catch (e) {
+      this.setData({ printUrl: '', urlNote: '没能从听书服务器获取，请先更新服务器或手动填写' })
+    }
+  },
+  editUrl() { this.setData({ editingUrl: true, urlInput: this.data.printUrl }) },
+  onUrlInput(e) { this.setData({ urlInput: e.detail.value }) },
+  saveUrl() {
+    const v = (this.data.urlInput || '').trim()
+    if (!/^https?:\/\/[^\s\/]+/i.test(v)) return toast('地址要以 http:// 或 https:// 开头')
+    wx.setStorageSync('printUrl', v)
+    this.setData({ printUrl: v, editingUrl: false, urlNote: '手动填写' })
+    toast('已保存')
+  },
+  resetUrl() {
+    wx.removeStorageSync('printUrl')
+    this.setData({ editingUrl: false })
+    this.loadUrl()
+  },
+
+  normalizedRange() {
+    return (this.data.pageRange || '').replace(/[，、;；]/g, ',').replace(/[－—–~～]/g, '-').replace(/\s+/g, '')
+  },
   buildForm() {
     const d = this.data
-    const form = { copies: String(d.copies) }
-    if (d.printer.trim()) form.printer = d.printer.trim()
-    if (d.pageRange.trim()) form.page_range = d.pageRange.trim().replace(/，/g, ',').replace(/\s+/g, '')
-    Object.keys(OPTIONS).forEach(k => {
-      const v = OPTIONS[k][d.sel[k]][1]
+    const form = { copies: String(d.copies), orientation: d.orient }
+    if (d.rangeMode === 'custom') form.page_range = this.normalizedRange()
+    Object.keys(MORE).forEach(k => {
+      const v = MORE[k][d.sel[k]][1]
       if (v) form[k] = v
     })
+    if (d.printer.trim()) form.printer = d.printer.trim()
     return form
   },
 
   // ---- 提交 ----
-  upload(file, form) {
+  send(url, file, form, withToken) {
+    const header = withToken ? { Authorization: 'Bearer ' + (wx.getStorageSync('token') || '') } : {}
     return new Promise(resolve => {
       this.task = wx.uploadFile({
-        url: api.base() + '/api/print',
-        header: { Authorization: 'Bearer ' + (wx.getStorageSync('token') || '') },
+        url,
         filePath: file.path,
         name: 'file',
         formData: form,
+        header,
         timeout: 120000,
         success: res => {
           let j = null
           try { j = JSON.parse(res.data) } catch (e) {}
-          if (res.statusCode === 200 && j && j.success === true) resolve({ ok: true, jobId: j.job_id })
+          const ok = res.statusCode >= 200 && res.statusCode < 300 && !(j && j.success === false)
+          if (ok) resolve({ ok: true, jobId: j && j.job_id })
           else resolve({ ok: false, msg: errorText(res) })
         },
-        fail: err => resolve({ ok: false, msg: failText(err) }),
+        fail: err => resolve({ ok: false, net: true, msg: failText(err) }),
         complete: () => { this.task = null }
       })
     })
   },
+  // 先直连内网打印服务；手机不在同一局域网、连不上时，自动改走听书服务器转发
+  async upload(file, form) {
+    const via = api.base() + '/api/print'
+    if (!this.data.printUrl) return this.send(via, file, form, true)
+    const r = await this.send(this.data.printUrl, file, form, false)
+    if (r.ok || !r.net || /abort|已取消/.test(r.msg) || this.data.printUrl === via) return r
+    const r2 = await this.send(via, file, form, true)
+    return r2.ok ? r2 : { ok: false, msg: r2.msg + '（直连：' + r.msg + '）' }
+  },
   async print() {
-    if (this.data.busy) return
-    const todo = this.data.files.map((f, i) => i).filter(i => this.data.files[i].status !== 'ok')
-    if (!todo.length) return toast(this.data.files.length ? '文件都已提交' : '请先选择文件')
+    const d = this.data
+    if (d.busy) return
+    if (!d.printUrl && !api.base()) return toast('请先在「更多设置」里填写打印地址')
+    const todo = d.files.map((f, i) => i).filter(i => d.files[i].status !== 'ok')
+    if (!todo.length) return toast(d.files.length ? '文件都已提交' : '请先选择要打印的文件')
+    if (d.rangeMode === 'custom') {
+      const r = this.normalizedRange()
+      if (!/^\d+(-\d+)?(,\d+(-\d+)?)*$/.test(r)) return toast('页码格式不对，例如 1-5,8')
+    }
     const form = this.buildForm()
     this.setData({ busy: true })
     let ok = 0

@@ -1,18 +1,27 @@
 <view class="pad">
-  <!-- 选择文件 -->
-  <view class="sub tip" style="margin:0 8rpx 16rpx">文件通过听书服务器转给本机打印服务，无需另外开放端口</view>
-  <view class="btn pick {{busy ? 'dis' : ''}}" bindtap="choose">＋ 从微信聊天中选择文件</view>
-  <view class="sub tip">可一次选多个（最多 9 个），支持哪些格式取决于打印服务</view>
+  <!-- 选择来源 -->
+  <view class="src">
+    <view class="srcbtn {{busy ? 'dis' : ''}}" bindtap="pickLocal">
+      <view class="sico">🖼</view>
+      <view class="st1">本地上传</view>
+      <view class="sub">相册 / 拍照</view>
+    </view>
+    <view class="srcbtn {{busy ? 'dis' : ''}}" bindtap="pickWechat">
+      <view class="sico">💬</view>
+      <view class="st1">微信上传</view>
+      <view class="sub">聊天中的文件</view>
+    </view>
+  </view>
 
-  <!-- 文件列表 -->
+  <!-- 文件列表（点击预览） -->
   <view wx:if="{{files.length}}" class="card list">
     <view class="fhead row between">
-      <text class="sub">待打印 {{files.length}} 个</text>
+      <text class="sub">待打印 {{files.length}} 个 · 点击可预览</text>
       <text wx:if="{{!busy}}" class="more" bindtap="clearFiles">清空</text>
     </view>
     <view class="file" wx:for="{{files}}" wx:key="path">
-      <view class="ext">{{item.ext}}</view>
-      <view class="grow">
+      <view class="ext" data-i="{{index}}" bindtap="preview">{{item.ext}}</view>
+      <view class="grow" data-i="{{index}}" bindtap="preview">
         <view class="fname ellipsis">{{item.name}}</view>
         <view class="sub">{{item.size}}</view>
         <view wx:if="{{item.status === 'fail'}}" class="st fail">{{item.msg}}</view>
@@ -26,26 +35,41 @@
       </view>
     </view>
   </view>
+  <view wx:else class="empty">还没有选择文件</view>
 
-  <!-- 打印设置 -->
-  <view class="section-title row between" bindtap="toggleOpts">
-    <text>打印设置</text>
-    <text class="sub">{{showOpts ? '收起' : '展开'}}</text>
+  <!-- 打印方向 -->
+  <view class="stitle">打印方向</view>
+  <view class="seg">
+    <view wx:for="{{orients}}" wx:key="v" class="segi {{orient === item.v ? 'on' : ''}}" data-v="{{item.v}}" bindtap="setOrient">{{item.t}}</view>
   </view>
-  <view wx:if="{{showOpts}}" class="opts">
-    <view class="orow">
-      <text class="grow">份数</text>
-      <view class="step">
-        <view class="sbtn" bindtap="minus">−</view>
-        <text class="num">{{copies}}</text>
-        <view class="sbtn" bindtap="plus">＋</view>
-      </view>
+
+  <!-- 打印页面 -->
+  <view class="stitle">打印页面</view>
+  <view class="seg">
+    <view class="segi {{rangeMode === 'all' ? 'on' : ''}}" data-v="all" bindtap="setRange">全部页码</view>
+    <view class="segi {{rangeMode === 'custom' ? 'on' : ''}}" data-v="custom" bindtap="setRange">指定页码</view>
+  </view>
+  <input wx:if="{{rangeMode === 'custom'}}" class="rangein" value="{{pageRange}}" bindinput="onRange" placeholder="例如 1-5,8" placeholder-class="ph" />
+
+  <!-- 份数 -->
+  <view class="stitle">份数</view>
+  <view class="card crow">
+    <text class="grow">打印份数</text>
+    <view class="step">
+      <view class="sbtn" bindtap="minus">−</view>
+      <text class="num">{{copies}}</text>
+      <view class="sbtn" bindtap="plus">＋</view>
     </view>
+  </view>
+
+  <!-- 更多设置 -->
+  <view class="stitle row between" bindtap="toggleMore">
+    <text>更多设置</text>
+    <text class="sub">{{showMore ? '收起' : '展开'}}</text>
+  </view>
+  <view wx:if="{{showMore}}" class="opts">
     <picker class="pk" range="{{L.paper_size}}" value="{{sel.paper_size}}" data-key="paper_size" bindchange="onPicker">
       <view class="orow"><text class="grow">纸张</text><text class="val">{{L.paper_size[sel.paper_size]}}</text><text class="arrow">›</text></view>
-    </picker>
-    <picker class="pk" range="{{L.orientation}}" value="{{sel.orientation}}" data-key="orientation" bindchange="onPicker">
-      <view class="orow"><text class="grow">方向</text><text class="val">{{L.orientation[sel.orientation]}}</text><text class="arrow">›</text></view>
     </picker>
     <picker class="pk" range="{{L.duplex}}" value="{{sel.duplex}}" data-key="duplex" bindchange="onPicker">
       <view class="orow"><text class="grow">单双面</text><text class="val">{{L.duplex[sel.duplex]}}</text><text class="arrow">›</text></view>
@@ -54,16 +78,27 @@
       <view class="orow"><text class="grow">色彩</text><text class="val">{{L.color_mode[sel.color_mode]}}</text><text class="arrow">›</text></view>
     </picker>
     <view class="orow">
-      <text class="lbl">页码范围</text>
-      <input class="fi" value="{{pageRange}}" bindinput="onRange" placeholder="全部，如 1-3,5" placeholder-class="ph" />
-    </view>
-    <view class="orow last">
       <text class="lbl">打印机</text>
       <input class="fi" value="{{printer}}" bindinput="onPrinter" placeholder="默认打印机" placeholder-class="ph" />
     </view>
+    <view class="urlbox">
+      <view class="row between">
+        <text class="sub">打印地址</text>
+        <text wx:if="{{!editingUrl}}" class="more" bindtap="editUrl">修改</text>
+      </view>
+      <view wx:if="{{!editingUrl}}" class="urltext">{{printUrl || '未设置'}}</view>
+      <view wx:if="{{!editingUrl}}" class="sub" style="margin-top:6rpx">{{urlNote}}</view>
+      <block wx:else>
+        <input class="urlin" value="{{urlInput}}" bindinput="onUrlInput" placeholder="http://内网地址:6310/api/print" placeholder-class="ph" />
+        <view class="row">
+          <view class="mini primary" bindtap="saveUrl">保存</view>
+          <view class="mini" bindtap="resetUrl">恢复默认</view>
+        </view>
+      </block>
+    </view>
   </view>
-  <view class="sub tip">选择“默认”的项目不会发送，由打印机或服务端自己决定</view>
 
   <view class="btn go {{busy || !files.length ? 'dis' : ''}}" bindtap="print">{{busy ? '正在提交…' : '开始打印'}}</view>
+  <view class="sub tip">连着家里的 Wi-Fi 时直接传给打印服务；不在家时自动经听书服务器转发</view>
   <view class="safe-bottom"></view>
 </view>

@@ -48,8 +48,9 @@ pages/                         home shelf search book player playlists playlist 
 
 ## 飞牛打印
 
-「我的 → 飞牛打印」：从微信聊天选文件，用登录令牌 POST 到听书服务器的 `/api/print`（字段 `file`，可选 `printer`、`copies`、`paper_size`、`orientation`、`duplex`、`color_mode`、`page_range`）。服务器把请求转给本机的打印服务 `http://127.0.0.1:6310/api/print` 并原样返回结果：成功 `{"success": true, "job_id": 123}`，失败 HTTP 400 与原因。
+「我的 → 飞牛打印」：选文件（本地上传＝相册/拍照；微信上传＝聊天文件），可预览，选打印方向、页码范围、份数，`wx.uploadFile` 以字段 `file` POST 到打印接口 `/api/print`（可选 `printer`、`copies`、`paper_size`、`orientation`、`duplex`、`color_mode`、`page_range`），成功返回 `{"success": true, "job_id": 123}`，失败 HTTP 400 与原因。
 
-- 打印服务只需监听本机，不用对外开放；手机只访问听书的 https 域名（已在合法域名里，不用另配）。
-- 需要听书服务器带打印转发功能的版本（后端 `POST /api/print`）。服务器若要连别的地址，设置环境变量 `PRINT_SERVICE_URL`。
-- 选项取值（如 `duplex` 的 `none/long/short`、`color_mode` 的 `color/mono`）定义在 `pages/chat-file/index.js` 顶部的 `OPTIONS`，与打印服务实际取值不一致时改这里。
+- **打印地址由服务器提供**：页面启动时调用听书服务器的 `GET /api/print/info`，拿到本机内网地址（如 `http://192.168.x.x:6310/api/print`），在家时手机直连。微信允许小程序访问同一局域网内的 IP，无需配置合法域名、也不要求 https。
+- **不在家时**：直连失败会自动改走听书服务器的 `POST /api/print`（带登录令牌），由服务器转给本机打印服务。
+- 以上两个接口需要听书服务器带打印转发功能（后端 PR #5）。容器等环境识别不出正确内网 IP 时，服务器设置环境变量 `PRINT_PUBLIC_URL`；打印服务不在本机 6310 时设置 `PRINT_SERVICE_URL`。
+- 也可以在页面「更多设置 → 打印地址」手动填写。选项取值定义在 `pages/chat-file/index.js` 顶部。
