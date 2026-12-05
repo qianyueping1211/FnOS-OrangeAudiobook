@@ -216,8 +216,9 @@ Page({
   },
   resetUrl() {
     wx.removeStorageSync('printBase')
+    wx.removeStorageSync('printLine')
     this.setData({ editingUrl: false })
-    this.loadBase()
+    this.baseReady = this.loadBase()
   },
 
   // ---- 文件列表辅助 ----
