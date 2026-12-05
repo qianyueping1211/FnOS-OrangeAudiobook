@@ -218,7 +218,7 @@ Page({
         this.addFiles((r.tempFiles || []).map((f, i) => {
           const m = /\.([A-Za-z0-9]+)$/.exec(f.tempFilePath || '')
           const video = f.fileType === 'video'
-          return { path: f.tempFilePath, name: (video ? '视频 ' : '照片 ') + (base + i + 1) + '.' + (m ? m[1].toLowerCase() : (video ? 'mp4' : 'jpg')), size: f.size }
+          return { path: f.tempFilePath, name: (/^(jpe?g|png|gif|webp|heic|bmp)$/i.test(m ? m[1] : '') ? '照片 ' : video ? '视频 ' : '文件 ') + (base + i + 1) + '.' + (m ? m[1].toLowerCase() : (video ? 'mp4' : 'jpg')), size: f.size }
         }))
       },
       fail: e => { if (!/cancel/i.test((e && e.errMsg) || '')) toast('选择失败') }
