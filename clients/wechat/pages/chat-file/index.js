@@ -118,12 +118,12 @@ Page({
   // 令牌由听书服务器保存，登录后从 GET /api/print/info 取；也可在「更多设置」手动填内网地址直连。
   // 直连 https://print-upload.<主域名>，代理 https://print.<主域名>（主域名取自登录地址去掉第一段）
   lineBase(k) { return 'https://' + (k === 'direct' ? 'print-upload.' : 'print.') + this.host.split('.').slice(1).join('.') },
-  applyLine(k) {
+  applyLine(k, skipped) {
     this.line = k
     wx.setStorageSync('printLine', { host: this.host, k })
     wx.setNavigationBarTitle({ title: '飞牛打印 - ' + LINES[k] })
     this.lineErr = ''
-    this.setData({ base: this.lineBase(k), urlNote: LINES[k] + '线路（令牌来自' + this.tokenFrom + '）' }, () => this.calc())
+    this.setData({ base: this.lineBase(k), urlNote: LINES[k] + '线路（令牌来自' + this.tokenFrom + '）' + (skipped ? '；' + skipped : '') }, () => this.calc())
   },
   // 探测 /api/ping：ok=通，auth=401 令牌不对，down=连不上；超时 1 秒
   probeLine(base, timeout) {
@@ -144,7 +144,7 @@ Page({
     const why = []
     for (const k of ['direct', 'proxy']) {
       const { r, why: w } = await this.probeLine(this.lineBase(k), k === 'direct' ? 1000 : 3000)
-      if (r === 'ok') { this.applyLine(k); return true }
+      if (r === 'ok') { this.applyLine(k, why.join('；')); return true }
       if (r === 'auth') auth = true
       why.push(LINES[k] + '：' + w)
     }
