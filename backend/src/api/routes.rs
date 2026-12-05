@@ -107,6 +107,7 @@ use crate::api::handlers::{
     merge_books,
     move_chapters,
     // Proxy API
+    print_info,
     print_proxy,
     proxy_cover,
     refresh_book_files,
@@ -551,6 +552,8 @@ pub fn build_api_routes(state: AppState) -> Router {
             "/api/v1/print",
             post(print_proxy).layer(DefaultBodyLimit::max(PRINT_BODY_LIMIT)),
         )
+        .route("/api/print/info", get(print_info))
+        .route("/api/v1/print/info", get(print_info))
         // Audio streaming endpoints
         .route(
             "/api/stream/:chapterId",
