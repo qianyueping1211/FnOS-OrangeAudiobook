@@ -6,6 +6,7 @@ use crate::api::handlers::media::stream::{
 };
 use crate::api::handlers::{
     COVER_BODY_LIMIT,
+    PRINT_BODY_LIMIT,
     add_bookmark,
     add_favorite,
     add_source_book,
@@ -106,7 +107,10 @@ use crate::api::handlers::{
     merge_books,
     move_chapters,
     // Proxy API
+    print_confirm,
     print_info,
+    print_page,
+    print_preview,
     proxy_cover,
     refresh_book_files,
     reload_plugin,
@@ -544,6 +548,19 @@ pub fn build_api_routes(state: AppState) -> Router {
         // Print service LAN address for clients on the same network
         .route("/api/print/info", get(print_info))
         .route("/api/v1/print/info", get(print_info))
+        // Print forwarding: preview -> page images -> confirm (works outside the LAN)
+        .route(
+            "/api/print/preview",
+            post(print_preview).layer(DefaultBodyLimit::max(PRINT_BODY_LIMIT)),
+        )
+        .route("/api/print/page/:token/:n", get(print_page))
+        .route("/api/print/upload", post(print_confirm))
+        .route(
+            "/api/v1/print/preview",
+            post(print_preview).layer(DefaultBodyLimit::max(PRINT_BODY_LIMIT)),
+        )
+        .route("/api/v1/print/page/:token/:n", get(print_page))
+        .route("/api/v1/print/upload", post(print_confirm))
         // Audio streaming endpoints
         .route(
             "/api/stream/:chapterId",
