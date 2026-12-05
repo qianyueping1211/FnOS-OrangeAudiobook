@@ -115,7 +115,7 @@ Page({
     }
     this.setData({ base: '', urlNote: '正在向听书服务器获取打印令牌…' })
     let info = null
-    try { info = await api.get('/api/print/info') } catch (e) {}
+    try { info = await api.get('/api/print/token') } catch (e) {}
     const token = (info && info.token) || wx.getStorageSync('printToken') || ''
     if (info && info.token) wx.setStorageSync('printToken', info.token)
     this.token = token
