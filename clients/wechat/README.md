@@ -48,7 +48,7 @@ pages/                         home shelf search book player playlists playlist 
 
 ## 飞牛打印
 
-「我的 → 飞牛打印」：选文件（本地上传＝相册/拍照；微信上传＝聊天文件），可预览，选打印方向、页码范围、份数，`wx.uploadFile` 以字段 `file` POST 到打印接口 `/api/print`（可选 `printer`、`copies`、`paper_size`、`orientation`、`duplex`、`color_mode`、`page_range`），成功返回 `{"success": true, "job_id": 123}`，失败 HTTP 400 与原因。
+「我的 → 飞牛打印」：选文件（只支持 Word / PDF，来自微信聊天；手机本地文件先发给「文件传输助手」），可预览，选打印方向、页码范围、份数，`wx.uploadFile` 以字段 `file` POST 到打印接口 `/api/print`（可选 `printer`、`copies`、`paper_size`、`orientation`、`duplex`、`color_mode`、`page_range`），成功返回 `{"success": true, "job_id": 123}`，失败 HTTP 400 与原因。
 
 - **打印地址由服务器提供**：页面启动时调用听书服务器的 `GET /api/print/info`，拿到本机内网地址（如 `http://192.168.x.x:6310/api/print`），在家时手机直连。微信允许小程序访问同一局域网内的 IP，无需配置合法域名、也不要求 https。
 - **不在家时**：直连失败会自动改走听书服务器的 `POST /api/print`（带登录令牌），由服务器转给本机打印服务。

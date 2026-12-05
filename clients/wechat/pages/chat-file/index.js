@@ -10,8 +10,8 @@ const MORE = {
   color_mode: [['默认', ''], ['彩色', 'color'], ['黑白', 'mono']]
 }
 const MAX_FILES = 9
-const IMG_EXT = ['JPG', 'JPEG', 'PNG', 'GIF', 'WEBP', 'BMP', 'HEIC']
-const DOC_EXT = ['pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx']
+// 目前只支持 Word 和 PDF
+const DOC_EXT = ['pdf', 'doc', 'docx']
 
 function labels(key) { return MORE[key].map(o => o[0]) }
 
@@ -70,46 +70,29 @@ Page({
   onLoad() { this.loadUrl() },
   onUnload() { if (this.task) { try { this.task.abort() } catch (e) {} } },
 
-  // ---- 选文件：本地上传（相册/拍照）与 微信上传（聊天文件）----
+  // ---- 选文件 ----
   addFiles(list) {
     const files = this.data.files.slice()
+    let skipped = 0
     list.forEach(f => {
-      if (files.length >= MAX_FILES || files.some(x => x.path === f.path)) return
       const ext = extOf(f.name)
-      files.push({ path: f.path, name: f.name, size: fmtSize(f.size), ext: ext || '文件', isImage: IMG_EXT.indexOf(ext) >= 0, status: 'wait', msg: '' })
+      if (DOC_EXT.indexOf(ext.toLowerCase()) < 0) { skipped++; return }
+      if (files.length >= MAX_FILES || files.some(x => x.path === f.path)) return
+      files.push({ path: f.path, name: f.name, size: fmtSize(f.size), ext, status: 'wait', msg: '' })
     })
     this.setData({ files })
+    if (skipped) toast('只支持 Word 和 PDF，已跳过 ' + skipped + ' 个')
   },
-  left() {
+  // 小程序没有读取手机本地文件的接口，只能选微信聊天里的文件；
+  // 手机里的文件先发给「文件传输助手」，再从这里选。
+  pickFile() {
+    if (this.data.busy) return
     const n = MAX_FILES - this.data.files.length
-    if (n <= 0) toast('一次最多 ' + MAX_FILES + ' 个文件')
-    return n
-  },
-  pickLocal() {
-    if (this.data.busy) return
-    const n = this.left()
-    if (n <= 0) return
-    wx.chooseMedia({
-      count: n,
-      mediaType: ['image'],
-      sourceType: ['album', 'camera'],
-      success: r => {
-        const base = this.data.files.length
-        this.addFiles((r.tempFiles || []).map((f, i) => {
-          const m = /\.([A-Za-z0-9]+)$/.exec(f.tempFilePath || '')
-          return { path: f.tempFilePath, name: '照片 ' + (base + i + 1) + '.' + (m ? m[1].toLowerCase() : 'jpg'), size: f.size }
-        }))
-      },
-      fail: e => { if (!/cancel/i.test((e && e.errMsg) || '')) toast('选择照片失败') }
-    })
-  },
-  pickWechat() {
-    if (this.data.busy) return
-    const n = this.left()
-    if (n <= 0) return
+    if (n <= 0) return toast('一次最多 ' + MAX_FILES + ' 个文件')
     wx.chooseMessageFile({
       count: n,
       type: 'file',
+      extension: DOC_EXT,
       success: r => this.addFiles((r.tempFiles || []).map(f => ({ path: f.path, name: f.name || '未命名', size: f.size }))),
       fail: e => { if (!/cancel/i.test((e && e.errMsg) || '')) toast('选择文件失败') }
     })
@@ -122,18 +105,11 @@ Page({
   },
   clearFiles() { if (!this.data.busy) this.setData({ files: [] }) },
 
-  // ---- 预览：图片直接看大图，文档用系统方式打开 ----
+  // ---- 预览：用系统方式打开 Word / PDF ----
   preview(e) {
     const f = this.data.files[e.currentTarget.dataset.i]
     if (!f) return
-    if (f.isImage) {
-      const imgs = this.data.files.filter(x => x.isImage).map(x => x.path)
-      wx.previewImage({ urls: imgs, current: f.path })
-      return
-    }
-    const t = f.ext.toLowerCase()
-    if (DOC_EXT.indexOf(t) < 0) return toast('这种格式不支持预览，可直接打印')
-    wx.openDocument({ filePath: f.path, fileType: t, showMenu: false, fail: () => toast('预览失败') })
+    wx.openDocument({ filePath: f.path, fileType: f.ext.toLowerCase(), showMenu: false, fail: () => toast('预览失败') })
   },
 
   // ---- 打印设置 ----
