@@ -139,12 +139,12 @@ Page({
       })
     })
   },
-  // 先试直连 print-upload（1 秒），不通再试代理 print（3 秒）；返回是否找到可用线路
+  // 先试直连 print-upload，不通再试代理 print（各 3 秒）；返回是否找到可用线路
   async detectLine() {
     let auth = false
     const why = []
     for (const k of ['direct', 'proxy']) {
-      const { r, why: w } = await this.probeLine(this.lineBase(k), k === 'direct' ? 1000 : 3000)
+      const { r, why: w } = await this.probeLine(this.lineBase(k), 3000)
       if (r === 'ok') { this.applyLine(k, why.join('；')); return true }
       if (r === 'auth') auth = true
       why.push(LINES[k] + '：' + w)
