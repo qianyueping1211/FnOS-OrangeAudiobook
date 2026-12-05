@@ -52,4 +52,4 @@ pages/                         home shelf search book player playlists playlist 
 
 - 打印服务只需监听本机，不用对外开放；手机只访问听书的 https 域名（已在合法域名里，不用另配）。
 - 需要听书服务器带打印转发功能的版本（后端 `POST /api/print`）。服务器若要连别的地址，设置环境变量 `PRINT_SERVICE_URL`。
-- 选项取值（如 `duplex` 的 `off/long/short`、`color_mode` 的 `color/mono`）定义在 `pages/chat-file/index.js` 顶部的 `OPTIONS`，与打印服务实际取值不一致时改这里。
+- 选项取值（如 `duplex` 的 `none/long/short`、`color_mode` 的 `color/mono`）定义在 `pages/chat-file/index.js` 顶部的 `OPTIONS`，与打印服务实际取值不一致时改这里。

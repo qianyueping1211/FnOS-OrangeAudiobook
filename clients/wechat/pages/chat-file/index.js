@@ -5,8 +5,8 @@ const { toast, requireLogin } = require('../../utils/util')
 // 若打印服务实际接受的取值不同，只需改这里。
 const OPTIONS = {
   paper_size: [['默认', ''], ['A4', 'A4'], ['A3', 'A3'], ['A5', 'A5'], ['B5', 'B5'], ['Letter', 'Letter'], ['Legal', 'Legal']],
-  orientation: [['默认', ''], ['纵向', 'portrait'], ['横向', 'landscape']],
-  duplex: [['默认', ''], ['单面', 'off'], ['双面（长边翻转）', 'long'], ['双面（短边翻转）', 'short']],
+  orientation: [['默认', ''], ['自动', 'auto'], ['纵向', 'portrait'], ['横向', 'landscape']],
+  duplex: [['默认', ''], ['单面', 'none'], ['双面（长边翻转）', 'long'], ['双面（短边翻转）', 'short']],
   color_mode: [['默认', ''], ['彩色', 'color'], ['黑白', 'mono']]
 }
 const MAX_FILES = 9
