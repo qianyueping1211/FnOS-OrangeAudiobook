@@ -124,6 +124,15 @@ Page({
       if (!quiet) wx.showModal({ title: '打印服务未连接', content: r.err, showCancel: false, confirmText: '知道了', confirmColor: '#f97316' })
     }
   },
+  // 令牌被拒绝（401）后重新向听书服务器获取，拿到不同的令牌才返回 true
+  async refreshToken() {
+    if (wx.getStorageSync('printBase')) return false
+    const t = await pl.fetchToken(true)
+    if (!t.token || t.token === this.token) return false
+    this.token = t.token
+    this.tokenFrom = t.tokenFrom
+    return true
+  },
   // 请求失败（网络层）后重新检测线路，最多一次
   async redetect() {
     if (this.data.base && wx.getStorageSync('printBase')) return false
@@ -307,6 +316,7 @@ Page({
   async pollPreview(id, taskId) {
     const t0 = Date.now()
     let errs = 0
+    let tokenRetried = false
     while (Date.now() - t0 < PREVIEW_TIMEOUT) {
       await new Promise(r => setTimeout(r, 2000))
       if (this.gone || !this.file(id)) return null
@@ -330,6 +340,7 @@ Page({
       errs = 0
       let j = res.data
       if (typeof j === 'string') j = parseJson(j)
+      if (res.statusCode === 401 && !tokenRetried) { tokenRetried = true; if (await this.refreshToken()) continue }
       if (res.statusCode < 200 || res.statusCode >= 300) return { ok: false, msg: msgOf(res) }
       const st = j && j.status
       const body = j && (j.preview_token ? j : (j.result || j.data || j))
@@ -374,6 +385,7 @@ Page({
     })
     let up = await send(this.routes().preview, true)
     if (!up.ok && !up.status && this.file(id) && await this.redetect()) up = await send(this.routes().preview, true)
+    if (!up.ok && up.status === 401 && this.file(id) && await this.refreshToken()) up = await send(this.routes().preview, true)
     if (!up.ok && up.status === 404 && this.file(id)) up = await send(this.routes().preview.replace(/\/async$/, ''), false)
     this.curId = 0
     if (!this.file(id)) return
@@ -393,7 +405,11 @@ Page({
         url: this.routes(token, n).page,
         header: this.routes().header,
         timeout: 60000,
-        success: res => resolve(res.statusCode === 200 ? res.tempFilePath : ''),
+        success: async res => {
+          if (res.statusCode === 200) resolve(res.tempFilePath)
+          else if (res.statusCode === 401 && !retried && await this.refreshToken()) resolve(await this.downloadPage(token, n, true))
+          else resolve('')
+        },
         fail: async () => {
           if (!retried && await this.redetect()) resolve(await this.downloadPage(token, n, true))
           else resolve('')
@@ -461,9 +477,10 @@ Page({
         timeout: 60000,
         header: Object.assign({ 'X-Requested-With': 'XMLHttpRequest', 'content-type': 'application/x-www-form-urlencoded' }, this.routes().header),
         data,
-        success: res => {
+        success: async res => {
           const j = parseJson(res.data)
           if (res.statusCode >= 200 && res.statusCode < 300 && j && j.success === true) resolve({ ok: true, jobId: j.job_id })
+          else if (res.statusCode === 401 && !retried && await this.refreshToken()) resolve(await this.confirm(f, true))
           else resolve({ ok: false, msg: msgOf(res) })
         },
         fail: async err => {

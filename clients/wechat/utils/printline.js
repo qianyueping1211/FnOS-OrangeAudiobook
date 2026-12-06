@@ -20,13 +20,14 @@ function lineBase(host, k) {
   return 'https://' + (k === 'direct' ? 'print-upload.' : 'print.') + String(host).split('.').slice(1).join('.')
 }
 
-// GET /api/print/token → {success, token, url?}；取不到时用上次缓存的令牌
-async function fetchToken() {
+// 令牌优先用本机缓存；只有没有缓存、或用缓存的令牌被拒绝（401）时，才 GET /api/print/token → {success, token, url?} 重新获取
+async function fetchToken(force) {
+  const cached = wx.getStorageSync('printToken') || ''
+  if (!force && cached) return { token: cached, tokenFrom: '本机缓存', url: '' }
   let info = null
   try { info = await api.get('/api/print/token') } catch (e) {}
   const fromServer = (info && info.token) || ''
   if (fromServer) wx.setStorageSync('printToken', fromServer)
-  const cached = wx.getStorageSync('printToken') || ''
   return {
     token: fromServer || cached,
     tokenFrom: fromServer ? '听书服务器' : (cached ? '本机缓存' : '无'),
@@ -42,7 +43,7 @@ function probe(base, token, timeout) {
       method: 'GET',
       timeout,
       header: { Authorization: 'Bearer ' + token },
-      success: res => resolve({ ok: true, why: 'HTTP ' + res.statusCode }),
+      success: res => resolve({ ok: true, status: res.statusCode, why: 'HTTP ' + res.statusCode }),
       fail: err => resolve({ ok: false, why: ((err && err.errMsg) || '连不上').replace(/^request:fail\s*/, '') })
     })
   })
@@ -62,7 +63,14 @@ async function detect(opts) {
   const why = []
   for (const k of ['direct', 'proxy']) {
     const r = await probe(lineBase(host, k), t.token, 3000)
-    if (r.ok) return Object.assign(base, { ok: true, line: k, skipped: why.join('；') })
+    if (r.ok) {
+      // 用缓存的令牌被拒绝（401）：重新从听书服务器获取新令牌
+      if (r.status === 401 && base.tokenFrom === '本机缓存') {
+        const t2 = await fetchToken(true)
+        if (t2.token && t2.token !== base.token) Object.assign(base, { token: t2.token, tokenFrom: t2.tokenFrom })
+      }
+      return Object.assign(base, { ok: true, line: k, skipped: why.join('；') })
+    }
     why.push(LINES[k] + '：' + r.why)
   }
   return Object.assign(base, { err: '连不上 NAS，请确认 NAS 在线\n' + why.join('\n') })
@@ -72,6 +80,7 @@ module.exports = {
   LINES,
   lineBase,
   detect,
+  fetchToken,
   setPending(r) { pending = r },
   takePending() { const r = pending; pending = null; return r }
 }
