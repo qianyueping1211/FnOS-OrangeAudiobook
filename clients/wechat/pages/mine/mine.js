@@ -26,7 +26,7 @@ Page({
     if (this.checking) return
     if (wx.getStorageSync('printBase')) return wx.navigateTo({ url: '/pages/chat-file/index' })
     this.checking = true
-    wx.showLoading({ title: '检测打印线路…', mask: true })
+    wx.showLoading({ title: '检测网络…', mask: true })
     let r
     try { r = await pl.detect() } finally { wx.hideLoading(); this.checking = false }
     const enter = () => { pl.setPending(r); wx.navigateTo({ url: '/pages/chat-file/index' }) }
