@@ -1,6 +1,7 @@
 const api = require('../../utils/api')
 const settings = require('../../utils/settings')
 const player = require('../../utils/player')
+const pl = require('../../utils/printline')
 const { requireLogin, formatTime, toast } = require('../../utils/util')
 
 const RATES = [0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3]
@@ -20,6 +21,21 @@ Page({
     this.setData({ online: st2.onlineBooks, rate: st2.playbackSpeed })
   },
   go(e) { wx.navigateTo({ url: e.currentTarget.dataset.url }) },
+  // 点「飞牛打印」时先检测线路（直连 / 代理），检测好再进入，页面标题一开始就是对的
+  async openPrint() {
+    if (this.checking) return
+    if (wx.getStorageSync('printBase')) return wx.navigateTo({ url: '/pages/chat-file/index' })
+    this.checking = true
+    wx.showLoading({ title: '检测打印线路…', mask: true })
+    let r
+    try { r = await pl.detect() } finally { wx.hideLoading(); this.checking = false }
+    const enter = () => { pl.setPending(r); wx.navigateTo({ url: '/pages/chat-file/index' }) }
+    if (r.ok) return enter()
+    wx.showModal({
+      title: '打印服务未连接', content: r.err, confirmText: '仍然进入', cancelText: '取消', confirmColor: '#f97316',
+      success: m => { if (m.confirm) enter() }
+    })
+  },
   async toggleOnline(e) {
     const v = e.detail.value
     this.setData({ online: v })

@@ -1,5 +1,6 @@
 const api = require('../../utils/api')
 const { toast } = require('../../utils/util')
+const pl = require('../../utils/printline')
 
 // 打印流程（打印服务在 NAS 上）：
 // 默认走 print 域名（反向代理到 NAS 6310，请求头 Authorization: Bearer <令牌>），在外面也能用；手动填内网地址时手机直连：
@@ -13,7 +14,7 @@ const MORE = {
   duplex: [['默认', ''], ['单面', 'none'], ['双面（长边翻转）', 'long'], ['双面（短边翻转）', 'short']],
   color_mode: [['默认', ''], ['彩色', 'color'], ['黑白', 'mono']]
 }
-const LINES = { direct: '直连', proxy: '代理' }
+const LINES = pl.LINES
 const MAX_FILES = 9
 const PREVIEW_TIMEOUT = 300000  // 转换最长等待 5 分钟
 
@@ -29,16 +30,6 @@ function fmtSize(n) {
 function extOf(name) {
   const m = /\.([A-Za-z0-9]+)$/.exec(name || '')
   return m ? m[1].toUpperCase().slice(0, 4) : ''
-}
-// ting.xxx.xx → https://print.xxx.xx（三段以上换掉第一段，否则直接加 print.），不带端口
-function printUrlFrom(server) {
-  const m = /^https?:\/\/([^\/:?#]+)/i.exec(server || '')
-  if (!m) return ''
-  const parts = m[1].split('.')
-  if (parts.length < 2 || /^\d+$/.test(parts[parts.length - 1])) return ''
-  if (parts.length >= 3) parts[0] = 'print'
-  else parts.unshift('print')
-  return 'https://' + parts.join('.')
 }
 function originOf(u) {
   const m = /^(https?:\/\/[^\/\s?#]+)/i.exec(u || '')
@@ -116,53 +107,29 @@ Page({
   // ---- 打印地址：默认由听书服务器提供（本机内网地址），也可手动改 ----
   // 打印通道：默认用 print 域名（把登录地址第一段换成 print，例如 ting.xxx.xx → https://print.xxx.xx，不带端口），
   // 令牌由听书服务器保存，登录后从 GET /api/print/info 取；也可在「更多设置」手动填内网地址直连。
-  // 直连 https://print-upload.<主域名>，代理 https://print.<主域名>（主域名取自登录地址去掉第一段）
-  lineBase(k) { return 'https://' + (k === 'direct' ? 'print-upload.' : 'print.') + this.host.split('.').slice(1).join('.') },
-  applyLine(k, skipped) {
-    this.line = k
-    wx.setNavigationBarTitle({ title: '飞牛打印 - ' + LINES[k] })
-    this.lineErr = ''
-    this.setData({ base: this.lineBase(k), urlNote: LINES[k] + '线路（令牌来自' + this.tokenFrom + '）' + (skipped ? '；' + skipped : '') }, () => this.calc())
-  },
-  // 探测 /api/ping：ok=通，auth=401 令牌不对，down=连不上；超时 1 秒
-  probeLine(base, timeout) {
-    return new Promise(resolve => {
-      wx.request({
-        url: base + '/api/ping',
-        method: 'GET',
-        timeout,
-        header: { Authorization: 'Bearer ' + this.token },
-        // 只检测地址能不能连上：有任何 HTTP 响应（哪怕 401、404）都算通
-        success: res => resolve({ r: 'ok', why: 'HTTP ' + res.statusCode }),
-        fail: err => resolve({ r: 'down', why: ((err && err.errMsg) || '连不上').replace(/^request:fail\s*/, '') })
-      })
-    })
-  },
-  // 先试直连 print-upload，不通再试代理 print（各 3 秒）；返回是否找到可用线路
-  async detectLine() {
-    let auth = false
-    const why = []
-    for (const k of ['direct', 'proxy']) {
-      const { r, why: w } = await this.probeLine(this.lineBase(k), 3000)
-      if (r === 'ok') { this.applyLine(k, why.join('；')); return true }
-      if (r === 'auth') auth = true
-      why.push(LINES[k] + '：' + w)
+  // 应用选线结果：显示标题「飞牛打印 - 直连 / 代理 / 未连接」；quiet 表示入口处已经弹过提示，不再重复弹窗
+  applyResult(r, quiet) {
+    this.host = r.host
+    this.token = r.token
+    this.tokenFrom = r.tokenFrom
+    if (r.ok) {
+      this.line = r.line
+      this.lineErr = ''
+      wx.setNavigationBarTitle({ title: '飞牛打印 - ' + LINES[r.line] })
+      this.setData({ base: pl.lineBase(r.host, r.line), urlNote: LINES[r.line] + '线路（令牌来自' + r.tokenFrom + '）' + (r.skipped ? '；' + r.skipped : '') }, () => this.calc())
+    } else {
+      this.lineErr = r.err
+      wx.setNavigationBarTitle({ title: '飞牛打印 - 未连接' })
+      this.setData({ base: '', urlNote: r.err }, () => this.calc())
+      if (!quiet) wx.showModal({ title: '打印服务未连接', content: r.err, showCancel: false, confirmText: '知道了', confirmColor: '#f97316' })
     }
-    this.noLine('连不上 NAS，请确认 NAS 在线' + '\n' + why.join('\n'))
-    return false
-  },
-  // 没有可用线路：标题显示「未连接」，并提示原因
-  noLine(msg) {
-    this.lineErr = msg
-    wx.setNavigationBarTitle({ title: '飞牛打印 - 未连接' })
-    this.setData({ base: '', urlNote: msg })
-    this.calc()
-    wx.showModal({ title: '打印服务未连接', content: msg, showCancel: false, confirmText: '知道了', confirmColor: '#f97316' })
   },
   // 请求失败（网络层）后重新检测线路，最多一次
   async redetect() {
     if (this.data.base && wx.getStorageSync('printBase')) return false
-    return this.detectLine()
+    const r = await pl.detect({ reuse: { host: this.host, token: this.token, tokenFrom: this.tokenFrom } })
+    this.applyResult(r)
+    return r.ok
   },
   async loadBase() {
     const custom = wx.getStorageSync('printBase')
@@ -170,24 +137,11 @@ Page({
       this.setData({ base: custom, urlInput: custom, urlNote: '手机直连，需连着同一个 Wi-Fi' }, () => this.calc())
       return
     }
-    this.setData({ base: '', urlNote: '正在向听书服务器获取打印令牌…' })
-    // 令牌由听书后端保存：GET /api/print/token → {success, token}；取不到时用上次从服务器取到并缓存的
-    let info = null
-    try { info = await api.get('/api/print/token') } catch (e) {}
-    const fromServer = (info && info.token) || ''
-    if (fromServer) wx.setStorageSync('printToken', fromServer)
-    const token = fromServer || wx.getStorageSync('printToken') || ''
-    this.tokenFrom = fromServer ? '听书服务器' : (wx.getStorageSync('printToken') ? '本机缓存' : '无')
-    this.token = token
-    const url = (info && info.url) || printUrlFrom(api.base())
-    this.host = url ? url.replace(/^https?:\/\//i, '').replace(/[:\/].*$/, '') : ''
-    if (!this.host) this.noLine('无法从登录地址推出打印域名，请在「更多设置」手动填写')
-    else if (!token) this.noLine('没有从听书服务器取到打印令牌（GET /api/print/token 没有返回 token），请到听书设置里填写打印服务 token')
-    else {
-      // 每次进入都重新检测线路：先直连 print-upload，不通再用代理 print
-      await this.detectLine()
-    }
-    this.calc()
+    // 优先用「我的」页点击入口时已经检测好的结果；没有（比如直接打开页面）就在这里检测
+    const pre = pl.takePending()
+    if (pre) return this.applyResult(pre, true)
+    this.setData({ base: '', urlNote: '正在检测打印线路…' })
+    this.applyResult(await pl.detect())
   },
   routes(token, n) {
     const d = this.data
