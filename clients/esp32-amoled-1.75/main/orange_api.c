@@ -274,6 +274,19 @@ int orange_api_get_favorites(book_item_t *out, int max_count) {
     return n;
 }
 
+esp_err_t orange_api_set_favorite(const char *book_id, bool favorite) {
+    if (!book_id || !book_id[0]) return ESP_ERR_INVALID_ARG;
+    char path[200];
+    snprintf(path, sizeof(path), "/api/favorites/%s", book_id);
+    http_buf_t resp;
+    int status = 0;
+    esp_err_t err = do_request(path, favorite ? HTTP_METHOD_POST : HTTP_METHOD_DELETE,
+                               favorite ? "{}" : NULL, true, &resp, &status);
+    free(resp.buf);
+    ESP_LOGI(TAG, "Favorite %s -> %d (status=%d)", book_id, (int)favorite, status);
+    return (err == ESP_OK && status >= 200 && status < 300) ? ESP_OK : ESP_FAIL;
+}
+
 int orange_api_get_playlists(playlist_item_t *out, int max_count) {
     http_buf_t resp;
     int status = 0;

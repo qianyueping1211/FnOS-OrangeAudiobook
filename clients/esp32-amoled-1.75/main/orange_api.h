@@ -13,6 +13,7 @@ int orange_api_get_recent(book_item_t *out, int max_count);
 int orange_api_get_books(book_item_t *out, int max_count);
 int orange_api_search_books(const char *query, book_item_t *out, int max_count);
 int orange_api_get_favorites(book_item_t *out, int max_count);
+esp_err_t orange_api_set_favorite(const char *book_id, bool favorite);
 int orange_api_get_playlists(playlist_item_t *out, int max_count);
 int orange_api_get_playlist_books(const char *playlist_id, book_item_t *out, int max_count);
 int orange_api_get_chapters(const char *book_id, chapter_item_t *out, int max_count);

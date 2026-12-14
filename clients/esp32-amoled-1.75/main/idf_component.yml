@@ -5,3 +5,5 @@ dependencies:
   lvgl/lvgl:
     version: "9.4.*"
     public: true
+  espressif/esp_audio_codec:
+    version: "*"

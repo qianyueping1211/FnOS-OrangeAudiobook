@@ -66,6 +66,7 @@ typedef struct {
 
     book_item_t   current_book;
     bool          has_current_book;
+    bool          is_favorite;
     int           current_chapter_idx;
     int           pos_sec;
     int           dur_sec;

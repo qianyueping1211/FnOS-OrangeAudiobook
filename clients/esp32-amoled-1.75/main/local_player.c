@@ -4,20 +4,19 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
-#include <math.h>
 #include "driver/i2c_master.h"
 #include "bsp/esp-bsp.h"
 #include "esp_codec_dev.h"
-
-#define MINIMP3_ONLY_MP3
-#define MINIMP3_IMPLEMENTATION
-#include "minimp3.h"
+#include "esp_audio_dec_default.h"
+#include "esp_audio_simple_dec.h"
+#include "esp_audio_simple_dec_default.h"
 
 static const char *TAG = "local_ply";
 
@@ -34,7 +33,8 @@ static volatile int  s_pos_sec = 0;
 
 static char s_play_url[640] = "";
 
-#define MP3_INBUF_SIZE  (16 * 1024)
+#define STREAM_INBUF_SIZE   (16 * 1024)
+#define STREAM_OUTBUF_SIZE  (16 * 1024)
 
 static int map_es8311_vol(int vol_0_100) {
     if (vol_0_100 <= 0) return 0;
@@ -43,16 +43,36 @@ static int map_es8311_vol(int vol_0_100) {
     return 55 + (vol_0_100 * 45) / 100;
 }
 
-static void player_task(void *arg) {
-    uint8_t *inbuf = heap_caps_malloc(MP3_INBUF_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    int16_t *pcm   = heap_caps_malloc(MINIMP3_MAX_SAMPLES_PER_FRAME * sizeof(int16_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    mp3dec_t *dec  = heap_caps_malloc(sizeof(mp3dec_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+static esp_audio_simple_dec_type_t detect_audio_type(const uint8_t *buf, size_t len) {
+    if (len >= 8 && memcmp(buf + 4, "ftyp", 4) == 0) {
+        return ESP_AUDIO_SIMPLE_DEC_TYPE_M4A;
+    }
+    if (len >= 4 && memcmp(buf, "fLaC", 4) == 0) {
+        return ESP_AUDIO_SIMPLE_DEC_TYPE_FLAC;
+    }
+    if (len >= 4 && memcmp(buf, "RIFF", 4) == 0) {
+        return ESP_AUDIO_SIMPLE_DEC_TYPE_WAV;
+    }
+    if (len >= 4 && memcmp(buf, "OggS", 4) == 0) {
+        return ESP_AUDIO_SIMPLE_DEC_TYPE_OGG;
+    }
+    if (len >= 2 && buf[0] == 0xFF && (buf[1] & 0xF6) == 0xF0) {
+        return ESP_AUDIO_SIMPLE_DEC_TYPE_AAC;
+    }
+    return ESP_AUDIO_SIMPLE_DEC_TYPE_MP3;
+}
 
-    if (!inbuf || !pcm || !dec) {
-        ESP_LOGE(TAG, "OOM allocating MP3 buffers");
+static void player_task(void *arg) {
+    uint8_t *inbuf     = heap_caps_malloc(STREAM_INBUF_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    size_t   out_cap   = STREAM_OUTBUF_SIZE;
+    uint8_t *outbuf    = heap_caps_malloc(out_cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    size_t   stereo_cap = STREAM_OUTBUF_SIZE * 2;
+    int16_t *stereo_buf = heap_caps_malloc(stereo_cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+
+    if (!inbuf || !outbuf || !stereo_buf) {
+        ESP_LOGE(TAG, "OOM allocating audio buffers");
         goto cleanup;
     }
-    mp3dec_init(dec);
 
     esp_http_client_config_t cfg = {
         .url = s_play_url,
@@ -87,71 +107,131 @@ static void player_task(void *arg) {
         goto cleanup;
     }
 
+    // Read initial probe bytes to detect container/codec (M4A, MP3, FLAC, WAV, OGG, AAC)
+    size_t buffered = 0;
+    bool http_eof = false;
+    while (buffered < 4096 && !s_stop_req) {
+        int r = esp_http_client_read(cli, (char *)(inbuf + buffered), 4096 - buffered);
+        if (r > 0) {
+            buffered += (size_t)r;
+        } else {
+            http_eof = true;
+            break;
+        }
+    }
+    if (buffered < 16 || s_stop_req) {
+        ESP_LOGW(TAG, "Stream too short (%u bytes)", (unsigned)buffered);
+        esp_http_client_close(cli);
+        esp_http_client_cleanup(cli);
+        goto cleanup;
+    }
+
+    esp_audio_simple_dec_type_t dec_type = detect_audio_type(inbuf, buffered);
+    ESP_LOGI(TAG, "Detected stream codec: %s (first 4=%02x %02x %02x %02x)",
+             esp_audio_simple_dec_get_name(dec_type), inbuf[0], inbuf[1], inbuf[2], inbuf[3]);
+
+    esp_audio_simple_dec_cfg_t dec_cfg = {
+        .dec_type = dec_type,
+        .dec_cfg = NULL,
+        .cfg_size = 0,
+        .use_frame_dec = false,
+    };
+    esp_audio_simple_dec_handle_t dec = NULL;
+    if (esp_audio_simple_dec_open(&dec_cfg, &dec) != ESP_AUDIO_ERR_OK || !dec) {
+        ESP_LOGE(TAG, "Failed to open simple decoder (%s)", esp_audio_simple_dec_get_name(dec_type));
+        esp_http_client_close(cli);
+        esp_http_client_cleanup(cli);
+        goto cleanup;
+    }
+
     s_playing = true;
     s_pos_sec = 0;
-    size_t buffered = 0;
     bool codec_opened = false;
     int64_t total_samples = 0;
     int cur_hz = 44100;
+    int cur_ch = 2;
     bool natural_eof = false;
-    bool id3_checked = false;
 
     while (!s_stop_req) {
         if (s_paused) {
             vTaskDelay(pdMS_TO_TICKS(50));
             continue;
         }
-        if (buffered < MP3_INBUF_SIZE / 2) {
-            int r = esp_http_client_read(cli, (char *)(inbuf + buffered), MP3_INBUF_SIZE - buffered);
+        if (!http_eof && buffered < STREAM_INBUF_SIZE / 2) {
+            int r = esp_http_client_read(cli, (char *)(inbuf + buffered), STREAM_INBUF_SIZE - buffered);
             if (r > 0) {
                 buffered += (size_t)r;
             } else if (r == 0) {
-                if (buffered == 0) {
-                    natural_eof = true;
-                    break;
-                }
+                http_eof = true;
             } else {
                 ESP_LOGW(TAG, "HTTP read error %d", r);
+                http_eof = true;
+            }
+        }
+        if (buffered == 0 && http_eof) {
+            natural_eof = true;
+            break;
+        }
+
+        esp_audio_simple_dec_raw_t raw = {
+            .buffer = inbuf,
+            .len = (uint32_t)buffered,
+            .eos = http_eof,
+            .consumed = 0,
+            .frame_recover = ESP_AUDIO_SIMPLE_DEC_RECOVERY_NONE,
+        };
+        esp_audio_simple_dec_out_t out = {
+            .buffer = outbuf,
+            .len = (uint32_t)out_cap,
+            .needed_size = 0,
+            .decoded_size = 0,
+        };
+
+        esp_audio_err_t derr = esp_audio_simple_dec_process(dec, &raw, &out);
+        if (derr == ESP_AUDIO_ERR_BUFF_NOT_ENOUGH && out.needed_size > out_cap) {
+            uint8_t *nb = heap_caps_realloc(outbuf, out.needed_size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+            if (!nb) break;
+            outbuf = nb;
+            out_cap = out.needed_size;
+            if (out_cap * 2 > stereo_cap) {
+                int16_t *ns = heap_caps_realloc(stereo_buf, out_cap * 2, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+                if (!ns) break;
+                stereo_buf = ns;
+                stereo_cap = out_cap * 2;
+            }
+            out.buffer = outbuf;
+            out.len = (uint32_t)out_cap;
+            derr = esp_audio_simple_dec_process(dec, &raw, &out);
+        }
+
+        if (raw.consumed > 0) {
+            if (raw.consumed >= buffered) {
+                buffered = 0;
+            } else {
+                buffered -= raw.consumed;
+                memmove(inbuf, inbuf + raw.consumed, buffered);
+            }
+        } else if (derr != ESP_AUDIO_ERR_OK) {
+            if (http_eof) {
+                natural_eof = true;
                 break;
             }
-        }
-
-        // Skip large ID3v2 header (e.g. 200KB+ embedded cover art) cleanly before minimp3
-        if (!id3_checked && buffered >= 10) {
-            id3_checked = true;
-            if (inbuf[0] == 'I' && inbuf[1] == 'D' && inbuf[2] == '3') {
-                size_t tag_sz = 10 + (size_t)(((inbuf[6] & 0x7F) << 21) | ((inbuf[7] & 0x7F) << 14) |
-                                              ((inbuf[8] & 0x7F) << 7)  |  (inbuf[9] & 0x7F));
-                ESP_LOGI(TAG, "Skipping ID3v2 tag (%u bytes)", (unsigned)tag_sz);
-                while (tag_sz > 0 && !s_stop_req) {
-                    if (buffered > 0) {
-                        size_t drop = buffered < tag_sz ? buffered : tag_sz;
-                        buffered -= drop;
-                        if (buffered > 0) memmove(inbuf, inbuf + drop, buffered);
-                        tag_sz -= drop;
-                    } else {
-                        int want = tag_sz > MP3_INBUF_SIZE ? MP3_INBUF_SIZE : (int)tag_sz;
-                        int r = esp_http_client_read(cli, (char *)inbuf, want);
-                        if (r <= 0) break;
-                        tag_sz -= (size_t)r;
-                    }
-                }
-                continue;
+            if (buffered >= STREAM_INBUF_SIZE) {
+                // Avoid stall on malformed chunk
+                buffered = 0;
             }
+        } else if (http_eof && out.decoded_size == 0) {
+            natural_eof = true;
+            break;
         }
 
-        mp3dec_frame_info_t info = {0};
-        int samples = mp3dec_decode_frame(dec, inbuf, (int)buffered, pcm, &info);
-        if (info.frame_bytes > 0) {
-            buffered -= (size_t)info.frame_bytes;
-            if (buffered > 0) memmove(inbuf, inbuf + info.frame_bytes, buffered);
-        } else if (buffered >= MP3_INBUF_SIZE) {
-            buffered = 0;
-        }
-
-        if (samples > 0 && s_spk) {
+        if (out.decoded_size > 0 && s_spk) {
             if (!codec_opened) {
-                cur_hz = info.hz > 0 ? info.hz : 44100;
+                esp_audio_simple_dec_info_t info = {0};
+                if (esp_audio_simple_dec_get_info(dec, &info) == ESP_AUDIO_ERR_OK && info.sample_rate > 0) {
+                    cur_hz = (int)info.sample_rate;
+                    cur_ch = info.channel > 0 ? (int)info.channel : 2;
+                }
                 esp_codec_dev_sample_info_t fs = {
                     .bits_per_sample = 16,
                     .channel = 2,
@@ -163,30 +243,29 @@ static void player_task(void *arg) {
                 esp_codec_dev_set_out_mute(s_spk, false);
                 esp_codec_dev_set_out_vol(s_spk, map_es8311_vol(s_volume));
                 codec_opened = true;
-                int pk = 0;
-                for (int i = 0; i < samples; i++) {
-                    int a = pcm[i] < 0 ? -pcm[i] : pcm[i];
-                    if (a > pk) pk = a;
-                }
-                ESP_LOGI(TAG, "Codec open(%d): %d Hz, src_ch=%d -> stereo, vol=%d, pk=%d",
-                         (int)oe, cur_hz, info.channels, (int)s_volume, pk);
+                ESP_LOGI(TAG, "Codec open(%d): %s %d Hz, ch=%d -> stereo, vol=%d",
+                         (int)oe, esp_audio_simple_dec_get_name(dec_type), cur_hz, cur_ch, (int)s_volume);
             }
-            if (info.channels == 1) {
-                // In-place mono -> stereo expansion (pcm has MINIMP3_MAX_SAMPLES_PER_FRAME = 2304 int16s)
-                for (int i = samples - 1; i >= 0; i--) {
-                    int16_t v = pcm[i];
-                    pcm[i * 2] = v;
-                    pcm[i * 2 + 1] = v;
+
+            if (cur_ch == 1) {
+                size_t samples = out.decoded_size / sizeof(int16_t);
+                const int16_t *src = (const int16_t *)outbuf;
+                for (size_t i = 0; i < samples; i++) {
+                    stereo_buf[i * 2]     = src[i];
+                    stereo_buf[i * 2 + 1] = src[i];
                 }
+                esp_codec_dev_write(s_spk, stereo_buf, samples * 2 * sizeof(int16_t));
+                total_samples += (int64_t)samples;
+            } else {
+                esp_codec_dev_write(s_spk, outbuf, out.decoded_size);
+                total_samples += (int64_t)(out.decoded_size / (2 * sizeof(int16_t)));
             }
-            size_t bytes = (size_t)samples * 2 * sizeof(int16_t);
-            esp_codec_dev_write(s_spk, pcm, bytes);
-            total_samples += samples;
             s_pos_sec = (int)(total_samples / cur_hz);
         }
         vTaskDelay(pdMS_TO_TICKS(1));
     }
 
+    esp_audio_simple_dec_close(dec);
     if (codec_opened && s_spk) {
         esp_codec_dev_close(s_spk);
     }
@@ -200,8 +279,8 @@ static void player_task(void *arg) {
 
 cleanup:
     free(inbuf);
-    free(pcm);
-    free(dec);
+    free(outbuf);
+    free(stereo_buf);
     s_playing = false;
     s_task = NULL;
     vTaskDelete(NULL);
@@ -228,7 +307,6 @@ static void ensure_axp2101_audio_power(void) {
              r03, (int)e0, r90, (int)e1, r92, (int)e2, 500 + (r92 & 0x1F) * 100);
 
     if (e1 == ESP_OK && e2 == ESP_OK) {
-        // Set ALDO1 = 3300 mV (code 28 = 0x1C), enable ALDO1 (bit 0 of 0x90)
         uint8_t w92[2] = { 0x92, (uint8_t)((r92 & 0xE0) | 0x1C) };
         uint8_t w90[2] = { 0x90, (uint8_t)(r90 | 0x01) };
         i2c_master_transmit(dev, w92, 2, 100);
@@ -244,6 +322,9 @@ static void ensure_axp2101_audio_power(void) {
 
 esp_err_t local_player_init(local_player_end_cb_t on_end) {
     s_on_end = on_end;
+    esp_audio_dec_register_default();
+    esp_audio_simple_dec_register_default();
+
     bsp_i2c_init();
     ensure_axp2101_audio_power();
 
@@ -264,12 +345,10 @@ esp_err_t local_player_init(local_player_end_cb_t on_end) {
     i2s_cfg.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;
     bsp_audio_init(&i2s_cfg);
 
-    // Use Waveshare official BSP audio codec init (full-duplex I2S_NUM_1 STD mode for ES8311 + ES7210)
     s_spk = bsp_audio_codec_speaker_init();
     s_mic = bsp_audio_codec_microphone_init();
 
     if (s_spk) {
-        // Startup chime (180ms 880Hz) to verify speaker path immediately on boot
         esp_codec_dev_sample_info_t fs = {
             .bits_per_sample = 16,
             .channel = 2,
@@ -277,13 +356,13 @@ esp_err_t local_player_init(local_player_end_cb_t on_end) {
         };
         if (esp_codec_dev_open(s_spk, &fs) == ESP_OK) {
             esp_codec_dev_set_out_mute(s_spk, false);
-            esp_codec_dev_set_out_vol(s_spk, s_volume);
-            int16_t buf[320 * 2]; // 20ms stereo @ 16kHz
-            for (int c = 0; c < 9; c++) {
+            esp_codec_dev_set_out_vol(s_spk, map_es8311_vol(s_volume));
+            int16_t buf[320 * 2];
+            for (int c = 0; c < 6; c++) {
                 for (int i = 0; i < 320; i++) {
                     int n = c * 320 + i;
-                    float env = (n < 160) ? (n / 160.0f) : ((n > 2720) ? ((2880 - n) / 160.0f) : 1.0f);
-                    int16_t v = (int16_t)(16000.0f * env * sinf(2.0f * 3.14159265f * 880.0f * n / 16000.0f));
+                    float env = (n < 160) ? (n / 160.0f) : ((n > 1760) ? ((1920 - n) / 160.0f) : 1.0f);
+                    int16_t v = (int16_t)(12000.0f * env * sinf(2.0f * 3.14159265f * 880.0f * n / 16000.0f));
                     buf[i * 2] = v;
                     buf[i * 2 + 1] = v;
                 }
@@ -293,7 +372,7 @@ esp_err_t local_player_init(local_player_end_cb_t on_end) {
         }
     }
 
-    ESP_LOGI(TAG, "Audio BSP init ready (spk=%p mic=%p)", s_spk, s_mic);
+    ESP_LOGI(TAG, "Audio BSP + esp_audio_simple_dec (MP3/M4A/AAC/FLAC/WAV) ready");
     return (s_spk && s_mic) ? ESP_OK : ESP_FAIL;
 }
 
@@ -304,7 +383,7 @@ esp_err_t local_player_play(const char *url) {
     s_play_url[sizeof(s_play_url) - 1] = '\0';
     s_stop_req = false;
     s_paused = false;
-    BaseType_t ok = xTaskCreatePinnedToCore(player_task, "mp3_play", 24576, NULL, 3, &s_task, 1);
+    BaseType_t ok = xTaskCreatePinnedToCore(player_task, "audio_play", 28672, NULL, 3, &s_task, 1);
     return (ok == pdPASS) ? ESP_OK : ESP_FAIL;
 }
 

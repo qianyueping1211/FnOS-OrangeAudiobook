@@ -17,6 +17,7 @@ typedef struct {
     void (*on_select_chapter)(int chapter_idx);
     void (*on_switch_shelf_tab)(shelf_tab_t tab);
     void (*on_toggle_output)(output_mode_t mode);
+    void (*on_toggle_favorite)(void);
     void (*on_set_volume)(int vol_0_100);
     void (*on_set_sleep)(int minutes);
     void (*on_set_brightness)(int pct);

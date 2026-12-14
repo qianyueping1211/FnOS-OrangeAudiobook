@@ -39,6 +39,7 @@ typedef enum {
     CMD_SELECT_CHAPTER,
     CMD_SWITCH_TAB,
     CMD_SET_OUTPUT,
+    CMD_TOGGLE_FAVORITE,
     CMD_SET_VOLUME,
     CMD_SET_SLEEP,
     CMD_SET_BRIGHTNESS,
@@ -59,6 +60,8 @@ static QueueHandle_t s_cmd_q = NULL;
 static app_status_t    s_state = {0};
 static book_item_t    *s_books = NULL;
 static int             s_book_count = 0;
+static book_item_t    *s_fav_books = NULL;
+static int             s_fav_count = 0;
 static book_item_t    *s_search_books = NULL;
 static int             s_search_count = 0;
 static shelf_tab_t     s_shelf_tab = SHELF_RECENT;
@@ -87,6 +90,7 @@ static void cb_back_pls(void)    { post_cmd(CMD_BACK_PLAYLISTS, 0, 0); }
 static void cb_sel_chap(int idx) { post_cmd(CMD_SELECT_CHAPTER, idx, 0); }
 static void cb_tab(shelf_tab_t tab) { post_cmd(CMD_SWITCH_TAB, (int)tab, 0); }
 static void cb_output(output_mode_t m) { post_cmd(CMD_SET_OUTPUT, (int)m, 0); }
+static void cb_toggle_fav(void)  { post_cmd(CMD_TOGGLE_FAVORITE, 0, 0); }
 static void cb_vol(int v)        { post_cmd(CMD_SET_VOLUME, v, 0); }
 static void cb_sleep(int m)      { post_cmd(CMD_SET_SLEEP, m, 0); }
 static void cb_bright(int b)     { post_cmd(CMD_SET_BRIGHTNESS, b, 0); }
@@ -101,6 +105,33 @@ static const uint8_t *get_embedded_font(size_t *out_size) {
     *out_size = (size_t)(_binary_font_ttf_end - _binary_font_ttf_start);
     ESP_LOGI(TAG, "Embedded Chinese font ready (%d bytes)", (int)*out_size);
     return _binary_font_ttf_start;
+}
+
+static void save_settings_nvs(void) {
+    nvs_handle_t h;
+    if (nvs_open("orange_cfg", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_i32(h, "vol", s_state.volume);
+        nvs_set_i32(h, "brt", s_state.brightness);
+        nvs_set_i32(h, "out", (int32_t)s_state.output_mode);
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+static void load_settings_nvs(void) {
+    s_state.output_mode = OUTPUT_LOCAL;
+    s_state.volume = 85;
+    s_state.brightness = 85;
+    nvs_handle_t h;
+    if (nvs_open("orange_cfg", NVS_READONLY, &h) == ESP_OK) {
+        int32_t v = 0;
+        if (nvs_get_i32(h, "vol", &v) == ESP_OK && v >= 0 && v <= 100) s_state.volume = (int)v;
+        if (nvs_get_i32(h, "brt", &v) == ESP_OK && v >= 10 && v <= 100) s_state.brightness = (int)v;
+        if (nvs_get_i32(h, "out", &v) == ESP_OK && (v == OUTPUT_DLNA || v == OUTPUT_LOCAL)) {
+            s_state.output_mode = (output_mode_t)v;
+        }
+        nvs_close(h);
+    }
 }
 
 static void stop_current_playback(void) {
@@ -140,15 +171,6 @@ static void play_chapter_index(int idx, int start_pos_sec) {
         }
     } else {
         s_state.output_mode = OUTPUT_LOCAL;
-        if (strncmp(ch->id, "source-", 7) == 0 && APP_ASR_URL[0]) {
-            // Online source-* chapters are often M4A/AAC; stream via NAS /mp3 real-time transcoder
-            char base[128] = {0};
-            snprintf(base, sizeof(base), "%s", APP_ASR_URL);
-            char *slash = strrchr(base, '/');
-            if (slash) *slash = '\0';
-            snprintf(stream_url, sizeof(stream_url), "%s/mp3?cid=%s&token=%s",
-                     base, ch->id, orange_api_get_token());
-        }
         err = local_player_play(stream_url);
     }
 
@@ -162,10 +184,19 @@ static void play_chapter_index(int idx, int start_pos_sec) {
     ui_round_update_status(&s_state);
 }
 
+static bool is_book_in_favorites(const char *book_id) {
+    if (!book_id || !book_id[0] || !s_fav_books) return false;
+    for (int i = 0; i < s_fav_count; i++) {
+        if (strcmp(s_fav_books[i].id, book_id) == 0) return true;
+    }
+    return false;
+}
+
 static void load_book_and_optionally_play(const book_item_t *book, bool auto_play) {
     if (!book) return;
     s_state.current_book = *book;
     s_state.has_current_book = true;
+    s_state.is_favorite = is_book_in_favorites(book->id);
     s_state.pos_sec = book->last_position;
     s_state.dur_sec = book->last_duration;
     snprintf(s_state.status_text, sizeof(s_state.status_text), "%s",
@@ -230,7 +261,9 @@ static void app_worker_task(void *arg) {
     dlna_discover(2500);
     s_state.dlna_available = dlna_is_available();
     snprintf(s_state.dlna_name, sizeof(s_state.dlna_name), "%s", dlna_get_device_name());
-    s_state.output_mode = OUTPUT_LOCAL;
+    if (s_state.output_mode == OUTPUT_DLNA && !s_state.dlna_available) {
+        s_state.output_mode = OUTPUT_LOCAL;
+    }
 
     // 3. Auto-login OrangeAudiobook
     snprintf(s_state.status_text, sizeof(s_state.status_text), "自动登录橙子听书...");
@@ -242,7 +275,8 @@ static void app_worker_task(void *arg) {
     }
     s_state.logged_in = true;
 
-    // 4. Load recent shelf + playlists & prepare latest book
+    // 4. Load favorites cache + recent shelf + playlists & prepare latest book
+    s_fav_count = orange_api_get_favorites(s_fav_books, MAX_BOOKS);
     load_shelf(SHELF_RECENT);
     s_playlist_count = orange_api_get_playlists(s_playlists, MAX_PLAYLISTS);
     ui_round_update_playlists(s_playlists, s_playlist_count);
@@ -354,6 +388,7 @@ static void app_worker_task(void *arg) {
                         int saved_pos = s_state.pos_sec;
                         stop_current_playback();
                         s_state.output_mode = next_mode;
+                        save_settings_nvs();
                         ui_round_update_status(&s_state);
                         if (was_playing && s_chapter_count > 0) {
                             play_chapter_index(s_state.current_chapter_idx, saved_pos);
@@ -362,8 +397,26 @@ static void app_worker_task(void *arg) {
                     break;
                 }
 
+                case CMD_TOGGLE_FAVORITE:
+                    if (!s_state.has_current_book || !s_state.logged_in) break;
+                    s_state.is_favorite = !s_state.is_favorite;
+                    ui_round_update_status(&s_state);
+                    if (orange_api_set_favorite(s_state.current_book.id, s_state.is_favorite) == ESP_OK) {
+                        s_fav_count = orange_api_get_favorites(s_fav_books, MAX_BOOKS);
+                        if (s_shelf_tab == SHELF_FAVORITES) {
+                            memcpy(s_books, s_fav_books, sizeof(book_item_t) * s_fav_count);
+                            s_book_count = s_fav_count;
+                            ui_round_update_books(s_books, s_book_count, SHELF_FAVORITES);
+                        }
+                    } else {
+                        s_state.is_favorite = !s_state.is_favorite;
+                        ui_round_update_status(&s_state);
+                    }
+                    break;
+
                 case CMD_SET_VOLUME:
                     s_state.volume = cmd.arg1;
+                    save_settings_nvs();
                     if (s_state.output_mode == OUTPUT_DLNA) dlna_set_volume(s_state.volume);
                     else local_player_set_volume(s_state.volume);
                     ui_round_update_status(&s_state);
@@ -371,6 +424,7 @@ static void app_worker_task(void *arg) {
 
                 case CMD_SET_BRIGHTNESS:
                     s_state.brightness = cmd.arg1;
+                    save_settings_nvs();
                     bsp_display_brightness_set(s_state.brightness);
                     ui_round_update_status(&s_state);
                     break;
@@ -623,11 +677,10 @@ void app_main(void) {
     }
     ESP_ERROR_CHECK(ret);
 
-    s_state.output_mode = OUTPUT_LOCAL;
-    s_state.volume = 85;
-    s_state.brightness = 85;
+    load_settings_nvs();
     s_cmd_q = xQueueCreate(16, sizeof(app_cmd_t));
     s_books = heap_caps_calloc(MAX_BOOKS, sizeof(book_item_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_fav_books = heap_caps_calloc(MAX_BOOKS, sizeof(book_item_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_search_books = heap_caps_calloc(MAX_BOOKS, sizeof(book_item_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_playlists = heap_caps_calloc(MAX_PLAYLISTS, sizeof(playlist_item_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_pl_books = heap_caps_calloc(MAX_BOOKS, sizeof(book_item_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -640,8 +693,9 @@ void app_main(void) {
     start_display_low_dma();
     bsp_display_brightness_set(s_state.brightness);
 
-    // Init local ES8311 speaker + ES7210 mic
+    // Init local ES8311 speaker + ES7210 mic (apply persisted NVS volume)
     local_player_init(cb_local_ended);
+    local_player_set_volume(s_state.volume);
 
     // Zero-copy embedded Chinese font from Flash XIP
     size_t font_sz = 0;
@@ -659,6 +713,7 @@ void app_main(void) {
         .on_select_chapter = cb_sel_chap,
         .on_switch_shelf_tab = cb_tab,
         .on_toggle_output = cb_output,
+        .on_toggle_favorite = cb_toggle_fav,
         .on_set_volume = cb_vol,
         .on_set_sleep = cb_sleep,
         .on_set_brightness = cb_bright,
