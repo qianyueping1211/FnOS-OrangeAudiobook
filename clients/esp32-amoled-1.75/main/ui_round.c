@@ -942,7 +942,7 @@ void ui_round_set_cover_image(const uint8_t *img_data, size_t img_len) {
     (void)img_data; (void)img_len;
 }
 
-static void add_book_card(lv_obj_t *list, const book_item_t *b, int idx, lv_event_cb_t cb) {
+static void add_book_card(lv_obj_t *list, const book_item_t *b, int idx, lv_event_cb_t cb, bool scroll_title) {
     bool is_cur = (s_cur_book_id[0] && strcmp(s_cur_book_id, b->id) == 0);
 
     // Figma exact 326x76 circular-safe card with 22px radius
@@ -975,7 +975,10 @@ static void add_book_card(lv_obj_t *list, const book_item_t *b, int idx, lv_even
     bool has_sub = (b->last_chapter_title[0] != '\0');
     lv_obj_t *t = lv_label_create(card);
     lv_obj_set_size(t, is_cur ? 216 : 236, 28);
-    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(t, scroll_title ? LV_LABEL_LONG_SCROLL_CIRCULAR : LV_LABEL_LONG_DOT);
+    if (scroll_title) {
+        lv_obj_set_style_anim_duration(t, 7000, 0);
+    }
     lv_obj_set_style_text_font(t, fmd(), 0);
     lv_obj_set_style_text_color(t, C_WHITE, 0);
     lv_label_set_text(t, b->title);
@@ -1016,7 +1019,8 @@ void ui_round_update_books(const book_item_t *books, int count, shelf_tab_t acti
     }
 
     lv_obj_clean(s_shelf_list);
-    int limit = count > 18 ? 18 : count;
+    int max_show = (active_tab == SHELF_ALL) ? 10 : 18;
+    int limit = count > max_show ? max_show : count;
     if (limit == 0) {
         if (active_tab == SHELF_ALL) {
             lv_obj_t *tip = lv_obj_create(s_shelf_list);
@@ -1054,7 +1058,7 @@ void ui_round_update_books(const book_item_t *books, int count, shelf_tab_t acti
             lv_label_set_text(em, "暂无书籍");
         }
     } else {
-        for (int i = 0; i < limit; i++) add_book_card(s_shelf_list, &books[i], i, on_book_click);
+        for (int i = 0; i < limit; i++) add_book_card(s_shelf_list, &books[i], i, on_book_click, active_tab == SHELF_ALL);
     }
 
     bsp_display_unlock();
@@ -1132,7 +1136,7 @@ void ui_round_update_playlist_books(const char *pl_title, const book_item_t *boo
         lv_obj_set_style_text_color(em, C_TEXT2, 0);
         lv_label_set_text(em, "书单为空");
     } else {
-        for (int i = 0; i < limit; i++) add_book_card(s_pl_list, &books[i], i, on_pl_book_click);
+        for (int i = 0; i < limit; i++) add_book_card(s_pl_list, &books[i], i, on_pl_book_click, false);
     }
 
     bsp_display_unlock();

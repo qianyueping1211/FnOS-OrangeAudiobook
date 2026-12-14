@@ -94,6 +94,7 @@ static void player_task(void *arg) {
     int64_t total_samples = 0;
     int cur_hz = 44100;
     bool natural_eof = false;
+    bool id3_checked = false;
 
     while (!s_stop_req) {
         if (s_paused) {
@@ -112,6 +113,30 @@ static void player_task(void *arg) {
             } else {
                 ESP_LOGW(TAG, "HTTP read error %d", r);
                 break;
+            }
+        }
+
+        // Skip large ID3v2 header (e.g. 200KB+ embedded cover art) cleanly before minimp3
+        if (!id3_checked && buffered >= 10) {
+            id3_checked = true;
+            if (inbuf[0] == 'I' && inbuf[1] == 'D' && inbuf[2] == '3') {
+                size_t tag_sz = 10 + (size_t)(((inbuf[6] & 0x7F) << 21) | ((inbuf[7] & 0x7F) << 14) |
+                                              ((inbuf[8] & 0x7F) << 7)  |  (inbuf[9] & 0x7F));
+                ESP_LOGI(TAG, "Skipping ID3v2 tag (%u bytes)", (unsigned)tag_sz);
+                while (tag_sz > 0 && !s_stop_req) {
+                    if (buffered > 0) {
+                        size_t drop = buffered < tag_sz ? buffered : tag_sz;
+                        buffered -= drop;
+                        if (buffered > 0) memmove(inbuf, inbuf + drop, buffered);
+                        tag_sz -= drop;
+                    } else {
+                        int want = tag_sz > MP3_INBUF_SIZE ? MP3_INBUF_SIZE : (int)tag_sz;
+                        int r = esp_http_client_read(cli, (char *)inbuf, want);
+                        if (r <= 0) break;
+                        tag_sz -= (size_t)r;
+                    }
+                }
+                continue;
             }
         }
 
@@ -169,7 +194,7 @@ static void player_task(void *arg) {
     esp_http_client_cleanup(cli);
 
     s_playing = false;
-    if (natural_eof && !s_stop_req && s_on_end) {
+    if (natural_eof && total_samples > 0 && !s_stop_req && s_on_end) {
         s_on_end();
     }
 

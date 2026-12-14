@@ -140,6 +140,15 @@ static void play_chapter_index(int idx, int start_pos_sec) {
         }
     } else {
         s_state.output_mode = OUTPUT_LOCAL;
+        if (strncmp(ch->id, "source-", 7) == 0 && APP_ASR_URL[0]) {
+            // Online source-* chapters are often M4A/AAC; stream via NAS /mp3 real-time transcoder
+            char base[128] = {0};
+            snprintf(base, sizeof(base), "%s", APP_ASR_URL);
+            char *slash = strrchr(base, '/');
+            if (slash) *slash = '\0';
+            snprintf(stream_url, sizeof(stream_url), "%s/mp3?cid=%s&token=%s",
+                     base, ch->id, orange_api_get_token());
+        }
         err = local_player_play(stream_url);
     }
 
