@@ -26,10 +26,10 @@ static const char *TAG = "ui_round";
 
 static ui_callbacks_t s_cbs;
 
-static lv_font_t *s_font_xs = NULL; // 14px
-static lv_font_t *s_font_sm = NULL; // 16px
-static lv_font_t *s_font_md = NULL; // 20px
-static lv_font_t *s_font_lg = NULL; // 30px
+static lv_font_t *s_font_xs = NULL; // 17px (crisp Chinese strokes on 326 PPI AMOLED)
+static lv_font_t *s_font_sm = NULL; // 18px
+static lv_font_t *s_font_md = NULL; // 22px
+static lv_font_t *s_font_lg = NULL; // 32px
 
 // Root + 4-page horizontal swipe tileview
 static lv_obj_t *s_root       = NULL;
@@ -704,13 +704,13 @@ static void build_voice_overlay(lv_obj_t *parent) {
     lv_obj_t *ex1 = lv_label_create(s_voice_ovl);
     lv_obj_set_style_text_font(ex1, fxs(), 0);
     lv_obj_set_style_text_color(ex1, C_ORANGE, 0);
-    lv_label_set_text(ex1, "“播放 樊登的 思考快与慢”");
+    lv_label_set_text(ex1, "\"播放 樊登的 思考快与慢\"");
     lv_obj_align(ex1, LV_ALIGN_TOP_MID, 0, 350);
 
     lv_obj_t *ex2 = lv_label_create(s_voice_ovl);
     lv_obj_set_style_text_font(ex2, fxs(), 0);
     lv_obj_set_style_text_color(ex2, C_TEXT2, 0);
-    lv_label_set_text(ex2, "“找一下 陈蕾的 书”");
+    lv_label_set_text(ex2, "\"找一下 陈蕾的 书\"");
     lv_obj_align(ex2, LV_ALIGN_TOP_MID, 0, 374);
 
     lv_obj_t *bdg = lv_obj_create(s_voice_ovl);
@@ -738,10 +738,10 @@ void ui_round_init(const ui_callbacks_t *cbs, const uint8_t *font_data, size_t f
     bsp_display_lock(-1);
 
     if (font_data && font_size > 0) {
-        s_font_xs = lv_tiny_ttf_create_data_ex(font_data, font_size, 14, LV_FONT_KERNING_NONE, 256);
-        s_font_sm = lv_tiny_ttf_create_data_ex(font_data, font_size, 16, LV_FONT_KERNING_NONE, 512);
-        s_font_md = lv_tiny_ttf_create_data_ex(font_data, font_size, 20, LV_FONT_KERNING_NONE, 512);
-        s_font_lg = lv_tiny_ttf_create_data_ex(font_data, font_size, 30, LV_FONT_KERNING_NONE, 256);
+        s_font_xs = lv_tiny_ttf_create_data_ex(font_data, font_size, 17, LV_FONT_KERNING_NONE, 256);
+        s_font_sm = lv_tiny_ttf_create_data_ex(font_data, font_size, 18, LV_FONT_KERNING_NONE, 512);
+        s_font_md = lv_tiny_ttf_create_data_ex(font_data, font_size, 22, LV_FONT_KERNING_NONE, 512);
+        s_font_lg = lv_tiny_ttf_create_data_ex(font_data, font_size, 32, LV_FONT_KERNING_NONE, 256);
         ESP_LOGI(TAG, "Apple Watch TinyTTF cached fonts ready (%d bytes)", (int)font_size);
     }
 
@@ -921,7 +921,7 @@ static void add_book_card(lv_obj_t *list, const book_item_t *b, int idx, lv_even
     // Single-line scrolling title (no "点击收听" clutter, zero 2-line overlap)
     bool has_sub = (b->last_chapter_title[0] != '\0');
     lv_obj_t *t = lv_label_create(card);
-    lv_obj_set_size(t, is_cur ? 216 : 236, 26);
+    lv_obj_set_size(t, is_cur ? 216 : 236, 28);
     lv_label_set_long_mode(t, LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_set_style_text_font(t, fmd(), 0);
     lv_obj_set_style_text_color(t, C_WHITE, 0);
@@ -930,7 +930,7 @@ static void add_book_card(lv_obj_t *list, const book_item_t *b, int idx, lv_even
         lv_obj_align(t, LV_ALIGN_TOP_LEFT, 72, 13);
 
         lv_obj_t *sub = lv_label_create(card);
-        lv_obj_set_size(sub, is_cur ? 216 : 236, 20);
+        lv_obj_set_size(sub, is_cur ? 216 : 236, 22);
         lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
         lv_obj_set_style_text_font(sub, fxs(), 0);
         lv_obj_set_style_text_color(sub, is_cur ? C_ORANGE : C_TEXT2, 0);
@@ -967,7 +967,7 @@ void ui_round_update_books(const book_item_t *books, int count, shelf_tab_t acti
     if (limit == 0) {
         if (active_tab == SHELF_ALL) {
             lv_obj_t *tip = lv_obj_create(s_shelf_list);
-            lv_obj_set_size(tip, 316, 150);
+            lv_obj_set_size(tip, 320, 176);
             lv_obj_set_style_bg_color(tip, C_CARD, 0);
             lv_obj_set_style_bg_opa(tip, LV_OPA_COVER, 0);
             lv_obj_set_style_radius(tip, 24, 0);
@@ -979,18 +979,20 @@ void ui_round_update_books(const book_item_t *books, int count, shelf_tab_t acti
             lv_obj_set_style_text_font(l1, fmd(), 0);
             lv_obj_set_style_text_color(l1, C_WHITE, 0);
             lv_label_set_text(l1, "按住右侧键语音搜索");
-            lv_obj_align(l1, LV_ALIGN_TOP_MID, 0, 12);
+            lv_obj_align(l1, LV_ALIGN_TOP_MID, 0, 10);
 
             lv_obj_t *l2 = lv_label_create(tip);
             lv_obj_set_style_text_font(l2, fxs(), 0);
+            lv_obj_set_style_text_letter_space(l2, 1, 0);
             lv_obj_set_style_text_color(l2, C_ORANGE, 0);
-            lv_label_set_text(l2, "“找一下 樊登的 思考快与慢”");
+            lv_label_set_text(l2, "\"找一下 樊登的 思考快与慢\"");
             lv_obj_align(l2, LV_ALIGN_CENTER, 0, 10);
 
             lv_obj_t *l3 = lv_label_create(tip);
             lv_obj_set_style_text_font(l3, fxs(), 0);
+            lv_obj_set_style_text_letter_space(l3, 1, 0);
             lv_obj_set_style_text_color(l3, C_TEXT2, 0);
-            lv_label_set_text(l3, "“播放 陈蕾的 书”");
+            lv_label_set_text(l3, "\"播放 陈蕾的 书\"");
             lv_obj_align(l3, LV_ALIGN_BOTTOM_MID, 0, -10);
         } else {
             lv_obj_t *em = lv_label_create(s_shelf_list);
