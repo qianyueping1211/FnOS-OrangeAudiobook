@@ -202,14 +202,14 @@ static void load_shelf(shelf_tab_t tab) {
 }
 
 static void app_worker_task(void *arg) {
-    // 1. Connect Wi-Fi
-    snprintf(s_state.status_text, sizeof(s_state.status_text), "正在连接 %s...", APP_WIFI_SSID);
-    ui_round_update_status(&s_state);
-
-    wifi_manager_init(APP_WIFI_SSID, APP_WIFI_PASS);
-    while (!wifi_manager_wait_connected(10000)) {
-        snprintf(s_state.status_text, sizeof(s_state.status_text), "Wi-Fi 重连中...");
+    // 1. Wait for Wi-Fi (already started in parallel inside app_main before LCD init!)
+    if (!wifi_manager_is_connected()) {
+        snprintf(s_state.status_text, sizeof(s_state.status_text), "正在连接 %s...", APP_WIFI_SSID);
         ui_round_update_status(&s_state);
+        while (!wifi_manager_wait_connected(10000)) {
+            snprintf(s_state.status_text, sizeof(s_state.status_text), "Wi-Fi 重连中...");
+            ui_round_update_status(&s_state);
+        }
     }
     s_state.wifi_connected = true;
     wifi_manager_get_ip(s_state.ip_addr, sizeof(s_state.ip_addr));
@@ -509,7 +509,7 @@ static void start_display_low_dma(void) {
             .rotation = cfg.rotation,
             .hor_res = BSP_LCD_H_RES,
             .ver_res = BSP_LCD_V_RES,
-            .buffer_height = 32,
+            .buffer_height = 24,
             .use_psram = false,
             .enable_ppa_accel = false,
             .require_double_buffer = false,
@@ -578,7 +578,10 @@ void app_main(void) {
     s_pl_books = heap_caps_calloc(MAX_BOOKS, sizeof(book_item_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_chapters = heap_caps_calloc(MAX_CHAPTERS, sizeof(chapter_item_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
 
-    // Start Waveshare 1.75" 466x466 CO5300 AMOLED + CST9217 Touch + LVGL 9.4 (direct 15KB DMA buffer)
+    // Start Wi-Fi FIRST while internal DMA SRAM is clean & unfragmented (connects in parallel with LCD init!)
+    wifi_manager_init(APP_WIFI_SSID, APP_WIFI_PASS);
+
+    // Start Waveshare 1.75" 466x466 CO5300 AMOLED + CST9217 Touch + LVGL 9.4 (direct 22KB DMA buffer)
     start_display_low_dma();
     bsp_display_brightness_set(s_state.brightness);
 
