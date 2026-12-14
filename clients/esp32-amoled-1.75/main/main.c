@@ -221,7 +221,7 @@ static void app_worker_task(void *arg) {
     dlna_discover(2500);
     s_state.dlna_available = dlna_is_available();
     snprintf(s_state.dlna_name, sizeof(s_state.dlna_name), "%s", dlna_get_device_name());
-    s_state.output_mode = s_state.dlna_available ? OUTPUT_DLNA : OUTPUT_LOCAL;
+    s_state.output_mode = OUTPUT_LOCAL;
 
     // 3. Auto-login OrangeAudiobook
     snprintf(s_state.status_text, sizeof(s_state.status_text), "自动登录橙子听书...");
@@ -605,6 +605,8 @@ static void side_button_task(void *arg) {
 }
 
 void app_main(void) {
+    ESP_LOGW(TAG, "BOOT reset_reason=%d free_internal=%u", (int)esp_reset_reason(),
+             (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
     esp_err_t ret = nvs_flash_init();
     if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
         ESP_ERROR_CHECK(nvs_flash_erase());
@@ -612,7 +614,8 @@ void app_main(void) {
     }
     ESP_ERROR_CHECK(ret);
 
-    s_state.volume = 60;
+    s_state.output_mode = OUTPUT_LOCAL;
+    s_state.volume = 85;
     s_state.brightness = 85;
     s_cmd_q = xQueueCreate(16, sizeof(app_cmd_t));
     s_books = heap_caps_calloc(MAX_BOOKS, sizeof(book_item_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -628,7 +631,7 @@ void app_main(void) {
     start_display_low_dma();
     bsp_display_brightness_set(s_state.brightness);
 
-    // Init local ES8311 speaker
+    // Init local ES8311 speaker + ES7210 mic
     local_player_init(cb_local_ended);
 
     // Zero-copy embedded Chinese font from Flash XIP

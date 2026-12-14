@@ -30,53 +30,51 @@ static volatile int s_peak_l = 0;
 static volatile int s_peak_r = 0;
 
 static void rec_task(void *arg) {
-    // Waveshare ESP32-S3-Touch-AMOLED-1.75: I2S1 TX (ES8311) is master clock, RX (ES7210) is slave!
-    // Must open TX at 16kHz 2ch (muted) alongside ES7210, matching Waveshare 05_Spec_Analyzer.
+    // Waveshare official TDM 4-slot mic capture:
+    // Slot 0 = MIC1 (front), Slot 1 = MIC3 (ref), Slot 2 = MIC2 (front), Slot 3 = MIC4 (NC)
     local_player_mic_clock_acquire(true);
 
     esp_codec_dev_sample_info_t fs = {
         .bits_per_sample = 16,
-        .channel = 2,
+        .channel = 4,
+        .channel_mask = 0x0F,
         .sample_rate = VOICE_SAMPLE_RATE,
     };
     esp_codec_dev_close(s_mic);
-    esp_codec_dev_set_in_gain(s_mic, 36.0f);
     if (esp_codec_dev_open(s_mic, &fs) != ESP_OK) {
-        ESP_LOGE(TAG, "Mic open failed");
+        ESP_LOGE(TAG, "Mic TDM open failed");
         local_player_mic_clock_acquire(false);
         s_recording = false;
         s_rec_task = NULL;
         vTaskDelete(NULL);
         return;
     }
-    esp_codec_dev_set_in_gain(s_mic, 36.0f);
+    esp_codec_dev_set_in_channel_gain(s_mic, 0x05, 30.0f); // MIC1 (bit0) + MIC2 (bit2)
 
     s_pcm_len = 0;
     s_live_level = 0;
     s_peak_l = 0;
     s_peak_r = 0;
 
-    int16_t stereo[512]; // 256 stereo frames (1024 bytes -> 512 bytes mono)
+    int16_t tdm[1024]; // 256 frames x 4 TDM slots (2048 bytes -> 512 bytes mono)
     while (s_recording && s_pcm_len + 512 <= VOICE_MAX_BYTES) {
-        if (esp_codec_dev_read(s_mic, stereo, sizeof(stereo)) == ESP_OK) {
+        if (esp_codec_dev_read(s_mic, tdm, sizeof(tdm)) == ESP_OK) {
             int16_t *dst = (int16_t *)(s_pcm_buf + s_pcm_len);
             int32_t sum_l = 0, sum_r = 0;
             for (int i = 0; i < 256; i++) {
-                int16_t l = stereo[i * 2];
-                int16_t r = stereo[i * 2 + 1];
+                int16_t l = tdm[i * 4 + 0]; // MIC1
+                int16_t r = tdm[i * 4 + 2]; // MIC2
                 int al = l < 0 ? -l : l;
                 int ar = r < 0 ? -r : r;
                 sum_l += al;
                 sum_r += ar;
                 if (al > s_peak_l) s_peak_l = al;
                 if (ar > s_peak_r) s_peak_r = ar;
-                // Pick stronger channel if one is dead, else average
-                int32_t m = (s_peak_l > s_peak_r * 4) ? l : ((s_peak_r > s_peak_l * 4) ? r : ((int32_t)l + r) / 2);
-                dst[i] = (int16_t)m;
+                dst[i] = (int16_t)(((int32_t)l + r) / 2);
             }
             s_pcm_len += 512;
             int avg = (int)((sum_l > sum_r ? sum_l : sum_r) / 256);
-            int lvl = avg / 450;
+            int lvl = avg / 400;
             if (lvl > 5) lvl = 5;
             s_live_level = lvl;
         } else {
@@ -95,9 +93,9 @@ static void rec_task(void *arg) {
 esp_err_t voice_search_start(void) {
     if (s_recording) return ESP_OK;
     if (!s_mic) {
-        s_mic = bsp_audio_codec_microphone_init();
+        s_mic = local_player_get_mic_handle();
         if (!s_mic) {
-            ESP_LOGE(TAG, "bsp_audio_codec_microphone_init failed");
+            ESP_LOGE(TAG, "local_player_get_mic_handle NULL");
             return ESP_FAIL;
         }
     }
@@ -202,3 +200,80 @@ esp_err_t voice_search_stop_and_recognize(voice_result_t *out) {
 bool voice_search_is_recording(void) { return s_recording; }
 int  voice_search_get_level(void)    { return s_live_level; }
 float voice_search_get_seconds(void) { return (float)s_pcm_len / (VOICE_SAMPLE_RATE * 2); }
+
+void voice_search_boot_diag(void) {
+    if (!s_mic) s_mic = local_player_get_mic_handle();
+    if (!s_mic) {
+        ESP_LOGE(TAG, "DIAG: mic handle NULL!");
+        return;
+    }
+    local_player_mic_clock_acquire(true);
+    esp_codec_dev_sample_info_t fs = {
+        .bits_per_sample = 16,
+        .channel = 4,
+        .channel_mask = 0x0F,
+        .sample_rate = VOICE_SAMPLE_RATE,
+    };
+    int r_open = esp_codec_dev_open(s_mic, &fs);
+    int r_gain = esp_codec_dev_set_in_channel_gain(s_mic, 0x05, 30.0f);
+    // Play a short 0.2s soft 500Hz test tone on ES8311 while reading ES7210 (tests both speaker & MIC3 loopback!)
+    esp_codec_dev_handle_t spk = local_player_get_spk_handle();
+    if (spk) {
+        esp_codec_dev_set_out_mute(spk, false);
+        esp_codec_dev_set_out_vol(spk, 70);
+        int16_t tone[512]; // 256 stereo frames = 16ms at 16kHz (500Hz = 32 samples/cycle)
+        for (int i = 0; i < 256; i++) {
+            int16_t v = ((i % 32) < 16) ? 3000 : -3000;
+            tone[i * 2] = v;
+            tone[i * 2 + 1] = v;
+        }
+        for (int k = 0; k < 12; k++) {
+            esp_codec_dev_write(spk, tone, sizeof(tone));
+        }
+        esp_codec_dev_set_out_mute(spk, true);
+    }
+    int16_t buf[1024] = {0};
+    int peak[4] = {0, 0, 0, 0};
+    int r_read = 0;
+    for (int k = 0; k < 12; k++) {
+        r_read = esp_codec_dev_read(s_mic, buf, sizeof(buf));
+        for (int i = 0; i < 256; i++) {
+            for (int c = 0; c < 4; c++) {
+                int a = buf[i * 4 + c] < 0 ? -buf[i * 4 + c] : buf[i * 4 + c];
+                if (a > peak[c]) peak[c] = a;
+            }
+        }
+    }
+    int reg00 = -1, reg01 = -1, reg02 = -1, reg11 = -1, reg12 = -1;
+    esp_codec_dev_read_reg(s_mic, 0x00, &reg00);
+    esp_codec_dev_read_reg(s_mic, 0x01, &reg01);
+    esp_codec_dev_read_reg(s_mic, 0x02, &reg02);
+    esp_codec_dev_read_reg(s_mic, 0x11, &reg11);
+    esp_codec_dev_read_reg(s_mic, 0x12, &reg12);
+    ESP_LOGI(TAG, "DIAG-TDM: open=%d gain=%d read=%d peak=[%d,%d,%d,%d] raw=[%d,%d,%d,%d] reg[00=%02x 01=%02x 02=%02x 11=%02x 12=%02x]",
+             r_open, r_gain, r_read, peak[0], peak[1], peak[2], peak[3], buf[0], buf[1], buf[2], buf[3],
+             reg00, reg01, reg02, reg11, reg12);
+
+    // Probe AXP2101 (0x34) LDO enable reg 0x90 & TCA9554 (0x20) regs 0x00..0x03
+    i2c_master_bus_handle_t bus = bsp_i2c_get_handle();
+    if (bus) {
+        i2c_device_config_t dc = { .dev_addr_length = I2C_ADDR_BIT_LEN_7, .device_address = 0x34, .scl_speed_hz = 400000 };
+        i2c_master_dev_handle_t dev = NULL;
+        if (i2c_master_bus_add_device(bus, &dc, &dev) == ESP_OK) {
+            uint8_t r = 0x90, v90 = 0xFF, r91 = 0x91, v91 = 0xFF;
+            i2c_master_transmit_receive(dev, &r, 1, &v90, 1, 100);
+            i2c_master_transmit_receive(dev, &r91, 1, &v91, 1, 100);
+            ESP_LOGI(TAG, "DIAG-AXP2101: reg90=0x%02x reg91=0x%02x", v90, v91);
+            i2c_master_bus_rm_device(dev);
+        }
+        dc.device_address = 0x20;
+        if (i2c_master_bus_add_device(bus, &dc, &dev) == ESP_OK) {
+            uint8_t r0 = 0, v[4] = {0};
+            i2c_master_transmit_receive(dev, &r0, 1, v, 4, 100);
+            ESP_LOGI(TAG, "DIAG-TCA9554: in=0x%02x out=0x%02x pol=0x%02x cfg=0x%02x", v[0], v[1], v[2], v[3]);
+            i2c_master_bus_rm_device(dev);
+        }
+    }
+    esp_codec_dev_close(s_mic);
+    local_player_mic_clock_acquire(false);
+}

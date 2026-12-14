@@ -182,13 +182,21 @@ static void on_pl_back_click(lv_event_t *e) {
 }
 
 static void apply_cc_out_visual(bool is_dlna) {
+    if (s_lbl_vol_p) {
+        lv_label_set_text(s_lbl_vol_p, is_dlna ? "音箱播放" : "本机播放");
+        lv_obj_set_style_text_color(s_lbl_vol_p, is_dlna ? C_ORANGE : C_WHITE, 0);
+    }
+    if (s_lbl_out) {
+        lv_label_set_text(s_lbl_out, is_dlna ? "音箱播放" : "本机播放");
+        lv_obj_set_style_bg_color(s_dot_out, is_dlna ? C_ORANGE : C_GREEN, 0);
+    }
     if (!s_cc_out) return;
     lv_obj_set_style_bg_color(s_cc_out, is_dlna ? C_ORANGE : C_CARD, 0);
     lv_obj_set_style_text_color(s_cc_out_ico, is_dlna ? C_BG : C_WHITE, 0);
     lv_obj_set_style_text_color(s_cc_out_tit, is_dlna ? C_BG : C_WHITE, 0);
     lv_obj_set_style_text_color(s_cc_out_sub, is_dlna ? C_ORANGE_SUB : C_TEXT2, 0);
-    lv_label_set_text(s_cc_out_tit, is_dlna ? "小爱音箱" : "本机喇叭");
-    lv_label_set_text(s_cc_out_sub, is_dlna ? "DLNA 投屏中" : "板载扬声器");
+    lv_label_set_text(s_cc_out_tit, is_dlna ? "音箱播放" : "本机播放");
+    lv_label_set_text(s_cc_out_sub, is_dlna ? "小爱音箱 Play" : "板载扬声器");
 }
 
 static void on_cc_out_toggle(lv_event_t *e) {
@@ -245,31 +253,37 @@ static void build_tile_player(lv_obj_t *parent) {
     lv_obj_set_style_bg_opa(s_arc_prog, LV_OPA_TRANSP, LV_PART_KNOB);
     lv_obj_set_style_pad_all(s_arc_prog, 0, LV_PART_KNOB);
 
-    // Top active output pill (y = 50, radius 14, warm orange tint)
-    lv_obj_t *pill_out = lv_obj_create(parent);
-    lv_obj_set_size(pill_out, LV_SIZE_CONTENT, 28);
+    // Top active output pill (y = 50, radius 14, clickable to toggle 本机播放 / 音箱播放!)
+    lv_obj_t *pill_out = lv_button_create(parent);
+    lv_obj_set_size(pill_out, LV_SIZE_CONTENT, 30);
     lv_obj_set_style_bg_color(pill_out, C_ORANGE_BG, 0);
     lv_obj_set_style_bg_opa(pill_out, LV_OPA_COVER, 0);
-    lv_obj_set_style_radius(pill_out, 14, 0);
+    lv_obj_set_style_radius(pill_out, 15, 0);
     lv_obj_set_style_border_width(pill_out, 0, 0);
+    lv_obj_set_style_shadow_width(pill_out, 0, 0);
     lv_obj_set_style_pad_hor(pill_out, 14, 0);
     lv_obj_set_style_pad_ver(pill_out, 0, 0);
     lv_obj_set_flex_flow(pill_out, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(pill_out, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(pill_out, 7, 0);
-    lv_obj_align(pill_out, LV_ALIGN_TOP_MID, 0, 50);
+    lv_obj_align(pill_out, LV_ALIGN_TOP_MID, 0, 48);
     lv_obj_remove_flag(pill_out, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(pill_out, on_cc_out_toggle, LV_EVENT_CLICKED, NULL);
 
     s_dot_out = lv_obj_create(pill_out);
     lv_obj_set_size(s_dot_out, 8, 8);
     lv_obj_set_style_radius(s_dot_out, LV_RADIUS_CIRCLE, 0);
     lv_obj_set_style_bg_color(s_dot_out, C_ORANGE, 0);
     lv_obj_set_style_border_width(s_dot_out, 0, 0);
+    lv_obj_remove_flag(s_dot_out, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(s_dot_out, LV_OBJ_FLAG_EVENT_BUBBLE);
 
     s_lbl_out = lv_label_create(pill_out);
     lv_obj_set_style_text_font(s_lbl_out, fxs(), 0);
     lv_obj_set_style_text_color(s_lbl_out, C_ORANGE, 0);
     lv_label_set_text(s_lbl_out, "连接中...");
+    lv_obj_remove_flag(s_lbl_out, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(s_lbl_out, LV_OBJ_FLAG_EVENT_BUBBLE);
 
     // Tappable Book Title + Chapter header block (y = 96..182)
     lv_obj_t *hdr_btn = lv_button_create(parent);
@@ -337,10 +351,10 @@ static void build_tile_player(lv_obj_t *parent) {
     lv_label_set_text(ln, LV_SYMBOL_NEXT);
     lv_obj_center(ln);
 
-    // Bottom utility pills (Figma: two 108x42 dark pills at y = 360 — NO "搜" button!)
+    // Bottom utility pills (Figma: 章节 + 本机播放/音箱播放 direct toggle on Home!)
     lv_obj_t *b_chap = lv_button_create(parent);
     style_flat_btn(b_chap, C_CARD, 108, 42, 21);
-    lv_obj_align(b_chap, LV_ALIGN_TOP_MID, -61, 360);
+    lv_obj_align(b_chap, LV_ALIGN_TOP_MID, -64, 360);
     lv_obj_add_event_cb(b_chap, on_open_chapters, LV_EVENT_CLICKED, NULL);
     lv_obj_t *lch = lv_label_create(b_chap);
     lv_obj_set_style_text_font(lch, fsm(), 0);
@@ -348,14 +362,14 @@ static void build_tile_player(lv_obj_t *parent) {
     lv_label_set_text(lch, "章节");
     lv_obj_center(lch);
 
-    lv_obj_t *b_vol = lv_button_create(parent);
-    style_flat_btn(b_vol, C_CARD, 108, 42, 21);
-    lv_obj_align(b_vol, LV_ALIGN_TOP_MID, 61, 360);
-    lv_obj_add_event_cb(b_vol, on_cc_vol_step, LV_EVENT_CLICKED, NULL);
-    s_lbl_vol_p = lv_label_create(b_vol);
+    lv_obj_t *b_out = lv_button_create(parent);
+    style_flat_btn(b_out, C_CARD, 118, 42, 21);
+    lv_obj_align(b_out, LV_ALIGN_TOP_MID, 60, 360);
+    lv_obj_add_event_cb(b_out, on_cc_out_toggle, LV_EVENT_CLICKED, NULL);
+    s_lbl_vol_p = lv_label_create(b_out);
     lv_obj_set_style_text_font(s_lbl_vol_p, fsm(), 0);
-    lv_obj_set_style_text_color(s_lbl_vol_p, C_WHITE, 0);
-    lv_label_set_text(s_lbl_vol_p, "音量 60%");
+    lv_obj_set_style_text_color(s_lbl_vol_p, C_ORANGE, 0);
+    lv_label_set_text(s_lbl_vol_p, "本机播放");
     lv_obj_center(s_lbl_vol_p);
 }
 
@@ -814,10 +828,10 @@ void ui_round_update_status(const app_status_t *st) {
         snprintf(top, sizeof(top), "自动登录中...");
         lv_obj_set_style_bg_color(s_dot_out, C_ORANGE, 0);
     } else if (st->output_mode == OUTPUT_DLNA) {
-        snprintf(top, sizeof(top), "%s", st->dlna_name[0] ? st->dlna_name : "小爱音箱 Play");
+        snprintf(top, sizeof(top), "音箱播放");
         lv_obj_set_style_bg_color(s_dot_out, C_ORANGE, 0);
     } else {
-        snprintf(top, sizeof(top), "本机喇叭");
+        snprintf(top, sizeof(top), "本机播放");
         lv_obj_set_style_bg_color(s_dot_out, C_GREEN, 0);
     }
     lv_label_set_text(s_lbl_out, top);
@@ -843,10 +857,6 @@ void ui_round_update_status(const app_status_t *st) {
 
     s_ui_playing = st->is_playing;
     lv_label_set_text(s_lbl_play, st->is_playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
-
-    char vp[24];
-    snprintf(vp, sizeof(vp), "音量 %d%%", st->volume);
-    lv_label_set_text(s_lbl_vol_p, vp);
 
     // Control Center sync
     lv_obj_set_style_bg_color(s_cc_wifi_dot, st->wifi_connected ? C_GREEN : C_TEXT2, 0);
