@@ -10,11 +10,10 @@
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include <math.h>
+#include "driver/i2c_master.h"
 #include "bsp/esp-bsp.h"
 #include "esp_codec_dev.h"
-#include "esp_codec_dev_defaults.h"
-#include "driver/i2s_std.h"
-#include "driver/i2s_tdm.h"
 
 #define MINIMP3_ONLY_MP3
 #define MINIMP3_IMPLEMENTATION
@@ -24,9 +23,6 @@ static const char *TAG = "local_ply";
 
 static esp_codec_dev_handle_t s_spk = NULL;
 static esp_codec_dev_handle_t s_mic = NULL;
-static i2s_chan_handle_t s_i2s_tx = NULL;
-static i2s_chan_handle_t s_i2s_rx = NULL;
-static const audio_codec_data_if_t *s_data_if = NULL;
 static TaskHandle_t s_task = NULL;
 static local_player_end_cb_t s_on_end = NULL;
 
@@ -39,6 +35,13 @@ static volatile int  s_pos_sec = 0;
 static char s_play_url[640] = "";
 
 #define MP3_INBUF_SIZE  (16 * 1024)
+
+static int map_es8311_vol(int vol_0_100) {
+    if (vol_0_100 <= 0) return 0;
+    if (vol_0_100 > 100) vol_0_100 = 100;
+    // ES8311 DAC gain is logarithmic; map UI 1..100% to audible 55..100
+    return 55 + (vol_0_100 * 45) / 100;
+}
 
 static void player_task(void *arg) {
     uint8_t *inbuf = heap_caps_malloc(MP3_INBUF_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
@@ -129,11 +132,19 @@ static void player_task(void *arg) {
                     .channel = 2,
                     .sample_rate = cur_hz,
                 };
-                esp_codec_dev_open(s_spk, &fs);
+                if (s_mic) esp_codec_dev_close(s_mic);
+                esp_codec_dev_close(s_spk);
+                esp_err_t oe = esp_codec_dev_open(s_spk, &fs);
                 esp_codec_dev_set_out_mute(s_spk, false);
-                esp_codec_dev_set_out_vol(s_spk, s_volume);
+                esp_codec_dev_set_out_vol(s_spk, map_es8311_vol(s_volume));
                 codec_opened = true;
-                ESP_LOGI(TAG, "Codec open: %d Hz, src_ch=%d -> stereo", cur_hz, info.channels);
+                int pk = 0;
+                for (int i = 0; i < samples; i++) {
+                    int a = pcm[i] < 0 ? -pcm[i] : pcm[i];
+                    if (a > pk) pk = a;
+                }
+                ESP_LOGI(TAG, "Codec open(%d): %d Hz, src_ch=%d -> stereo, vol=%d, pk=%d",
+                         (int)oe, cur_hz, info.channels, (int)s_volume, pk);
             }
             if (info.channels == 1) {
                 // In-place mono -> stereo expansion (pcm has MINIMP3_MAX_SAMPLES_PER_FRAME = 2304 int16s)
@@ -171,110 +182,93 @@ cleanup:
     vTaskDelete(NULL);
 }
 
+static void ensure_axp2101_audio_power(void) {
+    // Schematic: AXP2101 (0x34) ALDO1 powers A3V3 -> ES8311 AVDD & ES7210 VDDP/VDDD/VDDA/VDDM
+    i2c_master_bus_handle_t bus = bsp_i2c_get_handle();
+    if (!bus) return;
+    i2c_device_config_t dev_cfg = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address = 0x34,
+        .scl_speed_hz = 100000,
+    };
+    i2c_master_dev_handle_t dev = NULL;
+    if (i2c_master_bus_add_device(bus, &dev_cfg, &dev) != ESP_OK || !dev) return;
+
+    uint8_t r03 = 0, r90 = 0, r92 = 0;
+    uint8_t reg;
+    reg = 0x03; esp_err_t e0 = i2c_master_transmit_receive(dev, &reg, 1, &r03, 1, 100);
+    reg = 0x90; esp_err_t e1 = i2c_master_transmit_receive(dev, &reg, 1, &r90, 1, 100);
+    reg = 0x92; esp_err_t e2 = i2c_master_transmit_receive(dev, &reg, 1, &r92, 1, 100);
+    ESP_LOGI(TAG, "AXP2101 before: id=0x%02x(%d) r90=0x%02x(%d) r92=0x%02x(%d) ALDO1=%dmV",
+             r03, (int)e0, r90, (int)e1, r92, (int)e2, 500 + (r92 & 0x1F) * 100);
+
+    if (e1 == ESP_OK && e2 == ESP_OK) {
+        // Set ALDO1 = 3300 mV (code 28 = 0x1C), enable ALDO1 (bit 0 of 0x90)
+        uint8_t w92[2] = { 0x92, (uint8_t)((r92 & 0xE0) | 0x1C) };
+        uint8_t w90[2] = { 0x90, (uint8_t)(r90 | 0x01) };
+        i2c_master_transmit(dev, w92, 2, 100);
+        i2c_master_transmit(dev, w90, 2, 100);
+        reg = 0x90; i2c_master_transmit_receive(dev, &reg, 1, &r90, 1, 100);
+        reg = 0x92; i2c_master_transmit_receive(dev, &reg, 1, &r92, 1, 100);
+        ESP_LOGI(TAG, "AXP2101 after:  r90=0x%02x r92=0x%02x ALDO1=%dmV en=%d",
+                 r90, r92, 500 + (r92 & 0x1F) * 100, (r90 & 0x01));
+    }
+    i2c_master_bus_rm_device(dev);
+    vTaskDelay(pdMS_TO_TICKS(20));
+}
+
 esp_err_t local_player_init(local_player_end_cb_t on_end) {
     s_on_end = on_end;
     bsp_i2c_init();
+    ensure_axp2101_audio_power();
 
-    // Waveshare ESP32-S3-Touch-AMOLED-1.75 official voice config:
-    // I2S1 TX = STD 2ch (ES8311), I2S1 RX = TDM 4-slot (ES7210: MIC1/MIC3/MIC2/MIC4)
-    i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_1, I2S_ROLE_MASTER);
-    chan_cfg.auto_clear = true;
-    ESP_ERROR_CHECK(i2s_new_channel(&chan_cfg, &s_i2s_tx, &s_i2s_rx));
-
-    i2s_std_config_t tx_cfg = {
+    // Waveshare ESP32-S3-Touch-AMOLED-1.75C exact audio pinout:
+    // MCLK = GPIO 16 (differs from non-C 1.75 which uses GPIO 42!), BCLK=9, WS=45, DOUT=8, DIN=10, PA=46
+    i2s_std_config_t i2s_cfg = {
         .clk_cfg = I2S_STD_CLK_DEFAULT_CONFIG(16000),
         .slot_cfg = I2S_STD_PHILIP_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_16BIT, I2S_SLOT_MODE_STEREO),
         .gpio_cfg = {
-            .mclk = BSP_I2S_MCLK,
+            .mclk = GPIO_NUM_16,
             .bclk = BSP_I2S_SCLK,
-            .ws = BSP_I2S_LCLK,
+            .ws   = BSP_I2S_LCLK,
             .dout = BSP_I2S_DOUT,
-            .din = I2S_GPIO_UNUSED,
+            .din  = BSP_I2S_DSIN,
             .invert_flags = { .mclk_inv = false, .bclk_inv = false, .ws_inv = false },
         },
     };
-    tx_cfg.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;
+    i2s_cfg.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;
+    bsp_audio_init(&i2s_cfg);
 
-    i2s_tdm_config_t rx_cfg = {
-        .clk_cfg = I2S_TDM_CLK_DEFAULT_CONFIG(16000),
-        .slot_cfg = I2S_TDM_PHILIP_SLOT_DEFAULT_CONFIG(
-            I2S_DATA_BIT_WIDTH_16BIT,
-            I2S_SLOT_MODE_STEREO,
-            I2S_TDM_SLOT0 | I2S_TDM_SLOT1 | I2S_TDM_SLOT2 | I2S_TDM_SLOT3),
-        .gpio_cfg = {
-            .mclk = BSP_I2S_MCLK,
-            .bclk = BSP_I2S_SCLK,
-            .ws = BSP_I2S_LCLK,
-            .dout = I2S_GPIO_UNUSED,
-            .din = BSP_I2S_DSIN,
-            .invert_flags = { .mclk_inv = false, .bclk_inv = false, .ws_inv = false },
-        },
-    };
-    rx_cfg.clk_cfg.mclk_multiple = I2S_MCLK_MULTIPLE_256;
-    rx_cfg.clk_cfg.bclk_div = 8;
-    rx_cfg.slot_cfg.total_slot = 4;
+    // Use Waveshare official BSP audio codec init (full-duplex I2S_NUM_1 STD mode for ES8311 + ES7210)
+    s_spk = bsp_audio_codec_speaker_init();
+    s_mic = bsp_audio_codec_microphone_init();
 
-    ESP_ERROR_CHECK(i2s_channel_init_std_mode(s_i2s_tx, &tx_cfg));
-    ESP_ERROR_CHECK(i2s_channel_init_tdm_mode(s_i2s_rx, &rx_cfg));
-    ESP_ERROR_CHECK(i2s_channel_enable(s_i2s_tx));
-    ESP_ERROR_CHECK(i2s_channel_enable(s_i2s_rx));
+    if (s_spk) {
+        // Startup chime (180ms 880Hz) to verify speaker path immediately on boot
+        esp_codec_dev_sample_info_t fs = {
+            .bits_per_sample = 16,
+            .channel = 2,
+            .sample_rate = 16000,
+        };
+        if (esp_codec_dev_open(s_spk, &fs) == ESP_OK) {
+            esp_codec_dev_set_out_mute(s_spk, false);
+            esp_codec_dev_set_out_vol(s_spk, s_volume);
+            int16_t buf[320 * 2]; // 20ms stereo @ 16kHz
+            for (int c = 0; c < 9; c++) {
+                for (int i = 0; i < 320; i++) {
+                    int n = c * 320 + i;
+                    float env = (n < 160) ? (n / 160.0f) : ((n > 2720) ? ((2880 - n) / 160.0f) : 1.0f);
+                    int16_t v = (int16_t)(16000.0f * env * sinf(2.0f * 3.14159265f * 880.0f * n / 16000.0f));
+                    buf[i * 2] = v;
+                    buf[i * 2 + 1] = v;
+                }
+                esp_codec_dev_write(s_spk, buf, sizeof(buf));
+            }
+            esp_codec_dev_close(s_spk);
+        }
+    }
 
-    audio_codec_i2s_cfg_t i2s_cfg = {
-        .port = I2S_NUM_1,
-        .rx_handle = s_i2s_rx,
-        .tx_handle = s_i2s_tx,
-    };
-    s_data_if = audio_codec_new_i2s_data(&i2s_cfg);
-
-    // ES8311 Speaker
-    const audio_codec_gpio_if_t *gpio_if = audio_codec_new_gpio();
-    audio_codec_i2c_cfg_t spk_i2c = {
-        .port = BSP_I2C_NUM,
-        .addr = ES8311_CODEC_DEFAULT_ADDR,
-        .bus_handle = bsp_i2c_get_handle(),
-    };
-    const audio_codec_ctrl_if_t *spk_ctrl = audio_codec_new_i2c_ctrl(&spk_i2c);
-    esp_codec_dev_hw_gain_t gain = { .pa_voltage = 5.0, .codec_dac_voltage = 3.3 };
-    es8311_codec_cfg_t es8311_cfg = {
-        .ctrl_if = spk_ctrl,
-        .gpio_if = gpio_if,
-        .codec_mode = ESP_CODEC_DEV_WORK_MODE_DAC,
-        .pa_pin = BSP_POWER_AMP_IO,
-        .pa_reverted = false,
-        .master_mode = false,
-        .use_mclk = true,
-        .digital_mic = false,
-        .hw_gain = gain,
-    };
-    const audio_codec_if_t *es8311_if = es8311_codec_new(&es8311_cfg);
-    esp_codec_dev_cfg_t spk_dev_cfg = {
-        .dev_type = ESP_CODEC_DEV_TYPE_OUT,
-        .codec_if = es8311_if,
-        .data_if = s_data_if,
-    };
-    s_spk = esp_codec_dev_new(&spk_dev_cfg);
-    if (s_spk) esp_codec_dev_set_out_vol(s_spk, s_volume);
-
-    // ES7210 4-slot TDM Microphone (MIC1 + MIC2 + MIC3 ref -> enables TDM mode!)
-    audio_codec_i2c_cfg_t mic_i2c = {
-        .port = BSP_I2C_NUM,
-        .addr = ES7210_CODEC_DEFAULT_ADDR,
-        .bus_handle = bsp_i2c_get_handle(),
-    };
-    const audio_codec_ctrl_if_t *mic_ctrl = audio_codec_new_i2c_ctrl(&mic_i2c);
-    es7210_codec_cfg_t es7210_cfg = {
-        .ctrl_if = mic_ctrl,
-        .mic_selected = ES7210_SEL_MIC1 | ES7210_SEL_MIC2 | ES7210_SEL_MIC3,
-    };
-    const audio_codec_if_t *es7210_if = es7210_codec_new(&es7210_cfg);
-    esp_codec_dev_cfg_t mic_dev_cfg = {
-        .dev_type = ESP_CODEC_DEV_TYPE_IN,
-        .codec_if = es7210_if,
-        .data_if = s_data_if,
-    };
-    s_mic = esp_codec_dev_new(&mic_dev_cfg);
-
-    ESP_LOGI(TAG, "Audio TX-STD (ES8311) + RX-TDM (ES7210) ready");
+    ESP_LOGI(TAG, "Audio BSP init ready (spk=%p mic=%p)", s_spk, s_mic);
     return (s_spk && s_mic) ? ESP_OK : ESP_FAIL;
 }
 
@@ -307,7 +301,7 @@ void local_player_set_volume(int vol_0_100) {
     if (vol_0_100 < 0) vol_0_100 = 0;
     if (vol_0_100 > 100) vol_0_100 = 100;
     s_volume = vol_0_100;
-    if (s_spk) esp_codec_dev_set_out_vol(s_spk, s_volume);
+    if (s_spk) esp_codec_dev_set_out_vol(s_spk, map_es8311_vol(s_volume));
 }
 
 bool local_player_is_playing(void) { return s_playing && !s_paused; }

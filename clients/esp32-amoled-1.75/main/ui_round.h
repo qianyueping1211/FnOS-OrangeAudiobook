@@ -35,3 +35,4 @@ void ui_round_show_player(void);
 void ui_round_show_shelf(void);
 void ui_round_go_back(void);
 void ui_round_set_voice_banner(const char *msg); // NULL or "" hides banner
+void ui_round_set_voice_level(int level_0_100);  // Live mic waveform bars (0..100)

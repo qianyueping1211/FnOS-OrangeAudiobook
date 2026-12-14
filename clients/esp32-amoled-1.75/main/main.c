@@ -250,7 +250,7 @@ static void app_worker_task(void *arg) {
 
     while (1) {
         app_cmd_t cmd;
-        if (xQueueReceive(s_cmd_q, &cmd, pdMS_TO_TICKS(250)) == pdTRUE) {
+        if (xQueueReceive(s_cmd_q, &cmd, pdMS_TO_TICKS(voice_search_is_recording() ? 60 : 250)) == pdTRUE) {
             switch (cmd.type) {
                 case CMD_TOGGLE_PLAY:
                     if (!s_state.has_current_book || s_chapter_count == 0) break;
@@ -442,12 +442,12 @@ static void app_worker_task(void *arg) {
 
         int64_t now_ms = esp_timer_get_time() / 1000;
 
-        // Live recording timer + mic level indicator while side button is held
+        // Live recording timer + animated 5-bar waveform while side button is held
         if (voice_search_is_recording()) {
             int lvl = voice_search_get_level();
-            static const char *BARS[6] = { "-----", "=----", "==---", "===--", "====-", "=====" };
-            char vmsg[64];
-            snprintf(vmsg, sizeof(vmsg), "录音 %.1fs  [%s]", voice_search_get_seconds(), BARS[lvl < 0 ? 0 : (lvl > 5 ? 5 : lvl)]);
+            ui_round_set_voice_level(lvl);
+            char vmsg[48];
+            snprintf(vmsg, sizeof(vmsg), "正在聆听  %.1fs", voice_search_get_seconds());
             ui_round_set_voice_banner(vmsg);
         }
 

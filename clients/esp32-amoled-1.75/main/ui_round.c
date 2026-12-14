@@ -30,6 +30,30 @@ static lv_font_t *s_font_xs = NULL; // 17px (crisp Chinese strokes on 326 PPI AM
 static lv_font_t *s_font_sm = NULL; // 18px
 static lv_font_t *s_font_md = NULL; // 22px
 static lv_font_t *s_font_lg = NULL; // 32px
+static bool (*s_orig_get_glyph_dsc)(const lv_font_t *, lv_font_glyph_dsc_t *, uint32_t, uint32_t) = NULL;
+
+// Guard against LVGL 9.4 lv_tiny_ttf kerning-cache adv_w corruption that merges adjacent CJK glyphs
+static bool cjk_safe_get_glyph_dsc(const lv_font_t *font, lv_font_glyph_dsc_t *dsc_out,
+                                   uint32_t letter, uint32_t letter_next) {
+    if (!s_orig_get_glyph_dsc || !s_orig_get_glyph_dsc(font, dsc_out, letter, letter_next)) {
+        return false;
+    }
+    if (letter >= 0x3000) {
+        uint16_t min_adv = (uint16_t)font->line_height;
+        if (dsc_out->box_w + 2 > min_adv) min_adv = (uint16_t)(dsc_out->box_w + 2);
+        if (dsc_out->adv_w < min_adv) dsc_out->adv_w = min_adv;
+    }
+    return true;
+}
+
+static lv_font_t *create_cjk_font(const uint8_t *data, size_t size, int32_t px, size_t cache_sz) {
+    lv_font_t *f = lv_tiny_ttf_create_data_ex(data, size, px, LV_FONT_KERNING_NORMAL, cache_sz);
+    if (f) {
+        if (!s_orig_get_glyph_dsc) s_orig_get_glyph_dsc = f->get_glyph_dsc;
+        f->get_glyph_dsc = cjk_safe_get_glyph_dsc;
+    }
+    return f;
+}
 
 // Root + 4-page horizontal swipe tileview
 static lv_obj_t *s_root       = NULL;
@@ -81,6 +105,7 @@ static lv_obj_t *s_chap_title  = NULL;
 static lv_obj_t *s_chap_list   = NULL;
 static lv_obj_t *s_voice_ovl   = NULL;
 static lv_obj_t *s_lbl_voice   = NULL;
+static lv_obj_t *s_voice_bars[5] = {NULL};
 
 static int s_cur_vol = 60;
 static int s_cur_bright = 80;
@@ -296,7 +321,7 @@ static void build_tile_player(lv_obj_t *parent) {
     lv_obj_add_event_cb(hdr_btn, on_open_chapters, LV_EVENT_CLICKED, NULL);
 
     s_lbl_book = lv_label_create(hdr_btn);
-    lv_obj_set_width(s_lbl_book, 360);
+    lv_obj_set_size(s_lbl_book, 360, 44);
     lv_label_set_long_mode(s_lbl_book, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_align(s_lbl_book, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_font(s_lbl_book, flg(), 0);
@@ -305,7 +330,7 @@ static void build_tile_player(lv_obj_t *parent) {
     lv_obj_align(s_lbl_book, LV_ALIGN_TOP_MID, 0, 2);
 
     s_lbl_chap = lv_label_create(hdr_btn);
-    lv_obj_set_width(s_lbl_chap, 344);
+    lv_obj_set_size(s_lbl_chap, 344, 26);
     lv_label_set_long_mode(s_lbl_chap, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_align(s_lbl_chap, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_font(s_lbl_chap, fsm(), 0);
@@ -700,11 +725,28 @@ static void build_voice_overlay(lv_obj_t *parent) {
     lv_obj_set_style_bg_opa(r3, LV_OPA_COVER, 0);
     lv_obj_set_style_border_width(r3, 0, 0);
 
-    lv_obj_t *mic = lv_label_create(r3);
-    lv_obj_set_style_text_font(mic, &lv_font_montserrat_28, 0);
-    lv_obj_set_style_text_color(mic, C_WHITE, 0);
-    lv_label_set_text(mic, LV_SYMBOL_AUDIO);
-    lv_obj_center(mic);
+    lv_obj_t *wave_box = lv_obj_create(r3);
+    lv_obj_set_size(wave_box, 80, 68);
+    lv_obj_center(wave_box);
+    lv_obj_set_style_bg_opa(wave_box, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(wave_box, 0, 0);
+    lv_obj_set_style_pad_all(wave_box, 0, 0);
+    lv_obj_set_flex_flow(wave_box, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(wave_box, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(wave_box, 7, 0);
+    lv_obj_remove_flag(wave_box, LV_OBJ_FLAG_SCROLLABLE);
+
+    static const int init_h[5] = { 16, 28, 42, 28, 16 };
+    for (int i = 0; i < 5; i++) {
+        s_voice_bars[i] = lv_obj_create(wave_box);
+        lv_obj_set_size(s_voice_bars[i], 8, init_h[i]);
+        lv_obj_set_style_radius(s_voice_bars[i], 4, 0);
+        lv_obj_set_style_bg_color(s_voice_bars[i], C_WHITE, 0);
+        lv_obj_set_style_bg_opa(s_voice_bars[i], LV_OPA_COVER, 0);
+        lv_obj_set_style_border_width(s_voice_bars[i], 0, 0);
+        lv_obj_set_style_pad_all(s_voice_bars[i], 0, 0);
+        lv_obj_remove_flag(s_voice_bars[i], LV_OBJ_FLAG_SCROLLABLE);
+    }
 
     s_lbl_voice = lv_label_create(s_voice_ovl);
     lv_obj_set_width(s_lbl_voice, 340);
@@ -724,7 +766,7 @@ static void build_voice_overlay(lv_obj_t *parent) {
     lv_obj_t *ex2 = lv_label_create(s_voice_ovl);
     lv_obj_set_style_text_font(ex2, fxs(), 0);
     lv_obj_set_style_text_color(ex2, C_TEXT2, 0);
-    lv_label_set_text(ex2, "\"找一下 陈蕾的 书\"");
+    lv_label_set_text(ex2, "\"找一下 李蕾的 书\"");
     lv_obj_align(ex2, LV_ALIGN_TOP_MID, 0, 374);
 
     lv_obj_t *bdg = lv_obj_create(s_voice_ovl);
@@ -752,16 +794,17 @@ void ui_round_init(const ui_callbacks_t *cbs, const uint8_t *font_data, size_t f
     bsp_display_lock(-1);
 
     if (font_data && font_size > 0) {
-        s_font_xs = lv_tiny_ttf_create_data_ex(font_data, font_size, 17, LV_FONT_KERNING_NONE, 256);
-        s_font_sm = lv_tiny_ttf_create_data_ex(font_data, font_size, 18, LV_FONT_KERNING_NONE, 512);
-        s_font_md = lv_tiny_ttf_create_data_ex(font_data, font_size, 22, LV_FONT_KERNING_NONE, 512);
-        s_font_lg = lv_tiny_ttf_create_data_ex(font_data, font_size, 32, LV_FONT_KERNING_NONE, 256);
-        ESP_LOGI(TAG, "Apple Watch TinyTTF cached fonts ready (%d bytes)", (int)font_size);
+        s_font_xs = create_cjk_font(font_data, font_size, 17, 256);
+        s_font_sm = create_cjk_font(font_data, font_size, 18, 512);
+        s_font_md = create_cjk_font(font_data, font_size, 22, 512);
+        s_font_lg = create_cjk_font(font_data, font_size, 32, 256);
+        ESP_LOGI(TAG, "Apple Watch TinyTTF CJK-safe fonts ready (%d bytes)", (int)font_size);
     }
 
     s_root = lv_obj_create(NULL);
     lv_obj_set_style_bg_color(s_root, C_BG, 0);
     lv_obj_set_style_bg_opa(s_root, LV_OPA_COVER, 0);
+    lv_obj_set_style_text_letter_space(s_root, 2, 0);
     lv_obj_remove_flag(s_root, LV_OBJ_FLAG_SCROLLABLE);
 
     s_tv = lv_tileview_create(s_root);
@@ -1002,7 +1045,7 @@ void ui_round_update_books(const book_item_t *books, int count, shelf_tab_t acti
             lv_obj_set_style_text_font(l3, fxs(), 0);
             lv_obj_set_style_text_letter_space(l3, 1, 0);
             lv_obj_set_style_text_color(l3, C_TEXT2, 0);
-            lv_label_set_text(l3, "\"播放 陈蕾的 书\"");
+            lv_label_set_text(l3, "\"播放 李蕾的 书\"");
             lv_obj_align(l3, LV_ALIGN_BOTTOM_MID, 0, -10);
         } else {
             lv_obj_t *em = lv_label_create(s_shelf_list);
@@ -1166,6 +1209,25 @@ void ui_round_set_voice_banner(const char *msg) {
     } else {
         lv_label_set_text(s_lbl_voice, msg);
         lv_obj_remove_flag(s_voice_ovl, LV_OBJ_FLAG_HIDDEN);
+    }
+    bsp_display_unlock();
+}
+
+void ui_round_set_voice_level(int level_0_100) {
+    static int phase = 0;
+    phase++;
+    if (level_0_100 < 0) level_0_100 = 0;
+    if (level_0_100 > 100) level_0_100 = 100;
+    // 5-bar symmetric voice waveform with subtle motion so it visibly dances while speaking
+    static const int weights[5] = { 55, 85, 100, 85, 55 };
+    bsp_display_lock(-1);
+    for (int i = 0; i < 5; i++) {
+        if (!s_voice_bars[i]) continue;
+        int jitter = ((phase + i * 2) % 3 == 0) ? 6 : -3;
+        int h = 10 + (level_0_100 * weights[i] * 54) / 10000 + (level_0_100 > 4 ? jitter : 0);
+        if (h < 10) h = 10;
+        if (h > 64) h = 64;
+        lv_obj_set_height(s_voice_bars[i], h);
     }
     bsp_display_unlock();
 }
