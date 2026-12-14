@@ -8,6 +8,7 @@
 | Android | `android/` | 计划中 | 标签 `android-build-N` |
 | 微信小程序 | [`wechat/`](wechat/) | 首版（未经真机验证） | 微信开发者工具导入目录，个人主体用体验版 |
 | 鸿蒙 | [`harmony/`](harmony/) | 可用 | HarmonyOS 5.0+ (API 12+)，包名 `com.fnos.orangeaudiobook` |
+| ESP32-S3 圆屏 | [`esp32-amoled-1.75/`](esp32-amoled-1.75/) | 可用 | ESP-IDF v5.5 本地编译烧录（Waveshare 1.75" 圆形 AMOLED 触控版，支持 DLNA 与本地语音搜书） |
 
 ## 约定
 

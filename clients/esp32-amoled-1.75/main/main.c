@@ -1,0 +1,569 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "freertos/queue.h"
+#include "nvs_flash.h"
+#include "esp_spiffs.h"
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "esp_log.h"
+#include "bsp/esp-bsp.h"
+#include "bsp/display.h"
+#include "esp_lv_adapter.h"
+
+extern esp_err_t bsp_touch_new(const bsp_display_cfg_t *cfg, esp_lcd_touch_handle_t *ret_touch);
+
+#include "secrets.h"
+#include "app_config.h"
+#include "wifi_manager.h"
+#include "orange_api.h"
+#include "dlna_client.h"
+#include "local_player.h"
+#include "voice_search.h"
+#include "ui_round.h"
+
+static const char *TAG = "orange_app";
+
+typedef enum {
+    CMD_TOGGLE_PLAY = 1,
+    CMD_PREV_CHAPTER,
+    CMD_NEXT_CHAPTER,
+    CMD_SEEK_PCT,
+    CMD_SELECT_BOOK,
+    CMD_SELECT_PLAYLIST,
+    CMD_SELECT_PLAYLIST_BOOK,
+    CMD_BACK_PLAYLISTS,
+    CMD_SELECT_CHAPTER,
+    CMD_SWITCH_TAB,
+    CMD_SET_OUTPUT,
+    CMD_SET_VOLUME,
+    CMD_SET_SLEEP,
+    CMD_SET_BRIGHTNESS,
+    CMD_TRACK_ENDED,
+    CMD_VOICE_START,
+    CMD_VOICE_STOP,
+} app_cmd_type_t;
+
+typedef struct {
+    app_cmd_type_t type;
+    int arg1;
+    int arg2;
+} app_cmd_t;
+
+static QueueHandle_t s_cmd_q = NULL;
+
+static app_status_t    s_state = {0};
+static book_item_t    *s_books = NULL;
+static int             s_book_count = 0;
+static shelf_tab_t     s_shelf_tab = SHELF_RECENT;
+static playlist_item_t *s_playlists = NULL;
+static int             s_playlist_count = 0;
+static book_item_t    *s_pl_books = NULL;
+static int             s_pl_book_count = 0;
+static chapter_item_t *s_chapters = NULL;
+static int             s_chapter_count = 0;
+
+static void post_cmd(app_cmd_type_t t, int a1, int a2) {
+    if (!s_cmd_q) return;
+    app_cmd_t cmd = { .type = t, .arg1 = a1, .arg2 = a2 };
+    xQueueSend(s_cmd_q, &cmd, 0);
+}
+
+// UI -> Controller callbacks
+static void cb_toggle_play(void) { post_cmd(CMD_TOGGLE_PLAY, 0, 0); }
+static void cb_prev_chap(void)   { post_cmd(CMD_PREV_CHAPTER, 0, 0); }
+static void cb_next_chap(void)   { post_cmd(CMD_NEXT_CHAPTER, 0, 0); }
+static void cb_seek_pct(int p)   { post_cmd(CMD_SEEK_PCT, p, 0); }
+static void cb_sel_book(int idx, shelf_tab_t tab) { post_cmd(CMD_SELECT_BOOK, idx, (int)tab); }
+static void cb_sel_pl(int idx)   { post_cmd(CMD_SELECT_PLAYLIST, idx, 0); }
+static void cb_sel_pl_book(int idx) { post_cmd(CMD_SELECT_PLAYLIST_BOOK, idx, 0); }
+static void cb_back_pls(void)    { post_cmd(CMD_BACK_PLAYLISTS, 0, 0); }
+static void cb_sel_chap(int idx) { post_cmd(CMD_SELECT_CHAPTER, idx, 0); }
+static void cb_tab(shelf_tab_t tab) { post_cmd(CMD_SWITCH_TAB, (int)tab, 0); }
+static void cb_output(output_mode_t m) { post_cmd(CMD_SET_OUTPUT, (int)m, 0); }
+static void cb_vol(int v)        { post_cmd(CMD_SET_VOLUME, v, 0); }
+static void cb_sleep(int m)      { post_cmd(CMD_SET_SLEEP, m, 0); }
+static void cb_bright(int b)     { post_cmd(CMD_SET_BRIGHTNESS, b, 0); }
+static void cb_local_ended(void) { post_cmd(CMD_TRACK_ENDED, 0, 0); }
+static void cb_voice_start(void) { post_cmd(CMD_VOICE_START, 0, 0); }
+static void cb_voice_stop(void)  { post_cmd(CMD_VOICE_STOP, 0, 0); }
+
+extern const uint8_t _binary_font_ttf_start[];
+extern const uint8_t _binary_font_ttf_end[];
+
+static const uint8_t *get_embedded_font(size_t *out_size) {
+    *out_size = (size_t)(_binary_font_ttf_end - _binary_font_ttf_start);
+    ESP_LOGI(TAG, "Embedded Chinese font ready (%d bytes)", (int)*out_size);
+    return _binary_font_ttf_start;
+}
+
+static void stop_current_playback(void) {
+    if (s_state.output_mode == OUTPUT_DLNA) {
+        dlna_stop();
+    } else {
+        local_player_stop();
+    }
+    s_state.is_playing = false;
+}
+
+static void play_chapter_index(int idx, int start_pos_sec) {
+    if (idx < 0 || idx >= s_chapter_count) return;
+    s_state.current_chapter_idx = idx;
+    chapter_item_t *ch = &s_chapters[idx];
+
+    snprintf(s_state.current_book.last_chapter_id, sizeof(s_state.current_book.last_chapter_id), "%s", ch->id);
+    snprintf(s_state.current_book.last_chapter_title, sizeof(s_state.current_book.last_chapter_title), "%s", ch->title);
+    s_state.pos_sec = start_pos_sec;
+    s_state.dur_sec = ch->duration;
+    snprintf(s_state.status_text, sizeof(s_state.status_text), "缓冲中: %.160s", ch->title);
+    ui_round_update_status(&s_state);
+    ui_round_update_chapters(s_state.current_book.title, s_chapters, s_chapter_count, idx);
+
+    stop_current_playback();
+    orange_api_prepare_chapter(ch->id);
+
+    char stream_url[MAX_URL_LEN];
+    orange_api_build_stream_url(ch->id, stream_url, sizeof(stream_url));
+
+    esp_err_t err = ESP_FAIL;
+    if (s_state.output_mode == OUTPUT_DLNA && dlna_is_available()) {
+        err = dlna_play_url(stream_url, ch->title);
+        if (err == ESP_OK && start_pos_sec > 3) {
+            vTaskDelay(pdMS_TO_TICKS(800));
+            dlna_seek(start_pos_sec);
+        }
+    } else {
+        s_state.output_mode = OUTPUT_LOCAL;
+        err = local_player_play(stream_url);
+    }
+
+    if (err == ESP_OK) {
+        s_state.is_playing = true;
+        snprintf(s_state.status_text, sizeof(s_state.status_text), "%s", ch->title);
+    } else {
+        s_state.is_playing = false;
+        snprintf(s_state.status_text, sizeof(s_state.status_text), "播放失败，点重试");
+    }
+    ui_round_update_status(&s_state);
+}
+
+static void load_book_and_optionally_play(const book_item_t *book, bool auto_play) {
+    if (!book) return;
+    s_state.current_book = *book;
+    s_state.has_current_book = true;
+    snprintf(s_state.status_text, sizeof(s_state.status_text), "加载章节...");
+    ui_round_update_status(&s_state);
+
+    // Fetch cover image
+    uint8_t *cov = NULL;
+    size_t cov_len = 0;
+    if (orange_api_fetch_cover(book, &cov, &cov_len) == ESP_OK && cov) {
+        ui_round_set_cover_image(cov, cov_len);
+        free(cov);
+    } else {
+        ui_round_set_cover_image(NULL, 0);
+    }
+
+    s_chapter_count = orange_api_get_chapters(book->id, s_chapters, MAX_CHAPTERS);
+    int target_idx = 0;
+    if (book->last_chapter_id[0]) {
+        for (int i = 0; i < s_chapter_count; i++) {
+            if (strcmp(s_chapters[i].id, book->last_chapter_id) == 0) {
+                target_idx = i;
+                break;
+            }
+        }
+    }
+    s_state.current_chapter_idx = target_idx;
+    if (s_chapter_count > 0) {
+        snprintf(s_state.status_text, sizeof(s_state.status_text), "%s", s_chapters[target_idx].title);
+        s_state.pos_sec = book->last_position;
+        s_state.dur_sec = s_chapters[target_idx].duration > 0 ? s_chapters[target_idx].duration : book->last_duration;
+        ui_round_update_chapters(book->title, s_chapters, s_chapter_count, target_idx);
+    } else {
+        snprintf(s_state.status_text, sizeof(s_state.status_text), "暂无章节");
+    }
+    ui_round_update_status(&s_state);
+
+    if (auto_play && s_chapter_count > 0) {
+        play_chapter_index(target_idx, book->last_position);
+    }
+}
+
+static void load_shelf(shelf_tab_t tab) {
+    s_shelf_tab = tab;
+    if (tab == SHELF_RECENT) s_book_count = orange_api_get_recent(s_books, MAX_BOOKS);
+    else if (tab == SHELF_ALL) s_book_count = orange_api_get_books(s_books, MAX_BOOKS);
+    else s_book_count = orange_api_get_favorites(s_books, MAX_BOOKS);
+    ui_round_update_books(s_books, s_book_count, tab);
+}
+
+static void app_worker_task(void *arg) {
+    // 1. Connect Wi-Fi
+    snprintf(s_state.status_text, sizeof(s_state.status_text), "正在连接 %s...", APP_WIFI_SSID);
+    ui_round_update_status(&s_state);
+
+    wifi_manager_init(APP_WIFI_SSID, APP_WIFI_PASS);
+    while (!wifi_manager_wait_connected(10000)) {
+        snprintf(s_state.status_text, sizeof(s_state.status_text), "Wi-Fi 重连中...");
+        ui_round_update_status(&s_state);
+    }
+    s_state.wifi_connected = true;
+    wifi_manager_get_ip(s_state.ip_addr, sizeof(s_state.ip_addr));
+
+    // 2. Discover DLNA speaker (with fallback to 小爱音箱Play)
+    dlna_init();
+    dlna_discover(2500);
+    s_state.dlna_available = dlna_is_available();
+    snprintf(s_state.dlna_name, sizeof(s_state.dlna_name), "%s", dlna_get_device_name());
+    s_state.output_mode = s_state.dlna_available ? OUTPUT_DLNA : OUTPUT_LOCAL;
+
+    // 3. Auto-login OrangeAudiobook
+    snprintf(s_state.status_text, sizeof(s_state.status_text), "自动登录橙子听书...");
+    ui_round_update_status(&s_state);
+    while (orange_api_login() != ESP_OK) {
+        snprintf(s_state.status_text, sizeof(s_state.status_text), "登录重试中...");
+        ui_round_update_status(&s_state);
+        vTaskDelay(pdMS_TO_TICKS(3000));
+    }
+    s_state.logged_in = true;
+
+    // 4. Load recent shelf + playlists & prepare latest book
+    load_shelf(SHELF_RECENT);
+    s_playlist_count = orange_api_get_playlists(s_playlists, MAX_PLAYLISTS);
+    ui_round_update_playlists(s_playlists, s_playlist_count);
+    if (s_book_count > 0) {
+        load_book_and_optionally_play(&s_books[0], false);
+    } else {
+        load_shelf(SHELF_ALL);
+        if (s_book_count > 0) load_book_and_optionally_play(&s_books[0], false);
+    }
+
+    // 5. Main command + periodic poll loop
+    int64_t last_poll_ms = 0;
+    int64_t last_sync_ms = 0;
+
+    while (1) {
+        app_cmd_t cmd;
+        if (xQueueReceive(s_cmd_q, &cmd, pdMS_TO_TICKS(250)) == pdTRUE) {
+            switch (cmd.type) {
+                case CMD_TOGGLE_PLAY:
+                    if (!s_state.has_current_book || s_chapter_count == 0) break;
+                    if (s_state.is_playing) {
+                        if (s_state.output_mode == OUTPUT_DLNA) dlna_pause();
+                        else local_player_pause();
+                        s_state.is_playing = false;
+                        ui_round_update_status(&s_state);
+                    } else {
+                        if (s_state.output_mode == OUTPUT_DLNA) {
+                            if (dlna_resume() != ESP_OK) {
+                                play_chapter_index(s_state.current_chapter_idx, s_state.pos_sec);
+                            } else {
+                                s_state.is_playing = true;
+                                ui_round_update_status(&s_state);
+                            }
+                        } else {
+                            if (local_player_get_position_sec() > 0) {
+                                local_player_resume();
+                                s_state.is_playing = true;
+                                ui_round_update_status(&s_state);
+                            } else {
+                                play_chapter_index(s_state.current_chapter_idx, s_state.pos_sec);
+                            }
+                        }
+                    }
+                    break;
+
+                case CMD_PREV_CHAPTER:
+                    if (s_state.current_chapter_idx > 0) {
+                        play_chapter_index(s_state.current_chapter_idx - 1, 0);
+                    }
+                    break;
+
+                case CMD_NEXT_CHAPTER:
+                    if (s_state.current_chapter_idx + 1 < s_chapter_count) {
+                        play_chapter_index(s_state.current_chapter_idx + 1, 0);
+                    }
+                    break;
+
+                case CMD_SEEK_PCT:
+                    if (s_state.dur_sec > 0) {
+                        int target = s_state.dur_sec * cmd.arg1 / 100;
+                        s_state.pos_sec = target;
+                        if (s_state.output_mode == OUTPUT_DLNA) dlna_seek(target);
+                        ui_round_update_status(&s_state);
+                    }
+                    break;
+
+                case CMD_SELECT_BOOK:
+                    if (cmd.arg1 >= 0 && cmd.arg1 < s_book_count) {
+                        load_book_and_optionally_play(&s_books[cmd.arg1], true);
+                    }
+                    break;
+
+                case CMD_SELECT_PLAYLIST:
+                    if (cmd.arg1 >= 0 && cmd.arg1 < s_playlist_count) {
+                        s_pl_book_count = orange_api_get_playlist_books(s_playlists[cmd.arg1].id, s_pl_books, MAX_BOOKS);
+                        ui_round_update_playlist_books(s_playlists[cmd.arg1].title, s_pl_books, s_pl_book_count);
+                    }
+                    break;
+
+                case CMD_SELECT_PLAYLIST_BOOK:
+                    if (cmd.arg1 >= 0 && cmd.arg1 < s_pl_book_count) {
+                        load_book_and_optionally_play(&s_pl_books[cmd.arg1], true);
+                    }
+                    break;
+
+                case CMD_BACK_PLAYLISTS:
+                    ui_round_update_playlists(s_playlists, s_playlist_count);
+                    break;
+
+                case CMD_SELECT_CHAPTER:
+                    play_chapter_index(cmd.arg1, 0);
+                    break;
+
+                case CMD_SWITCH_TAB:
+                    load_shelf((shelf_tab_t)cmd.arg1);
+                    break;
+
+                case CMD_SET_OUTPUT: {
+                    output_mode_t next_mode = (output_mode_t)cmd.arg1;
+                    if (next_mode != s_state.output_mode) {
+                        bool was_playing = s_state.is_playing;
+                        int saved_pos = s_state.pos_sec;
+                        stop_current_playback();
+                        s_state.output_mode = next_mode;
+                        ui_round_update_status(&s_state);
+                        if (was_playing && s_chapter_count > 0) {
+                            play_chapter_index(s_state.current_chapter_idx, saved_pos);
+                        }
+                    }
+                    break;
+                }
+
+                case CMD_SET_VOLUME:
+                    s_state.volume = cmd.arg1;
+                    if (s_state.output_mode == OUTPUT_DLNA) dlna_set_volume(s_state.volume);
+                    else local_player_set_volume(s_state.volume);
+                    ui_round_update_status(&s_state);
+                    break;
+
+                case CMD_SET_BRIGHTNESS:
+                    s_state.brightness = cmd.arg1;
+                    bsp_display_brightness_set(s_state.brightness);
+                    ui_round_update_status(&s_state);
+                    break;
+
+                case CMD_SET_SLEEP:
+                    s_state.sleep_minutes = cmd.arg1;
+                    if (cmd.arg1 > 0) {
+                        s_state.sleep_deadline_ms = esp_timer_get_time() / 1000 + (int64_t)cmd.arg1 * 60000LL;
+                    } else {
+                        s_state.sleep_deadline_ms = 0;
+                    }
+                    ui_round_update_status(&s_state);
+                    break;
+
+                case CMD_TRACK_ENDED:
+                    if (s_state.sleep_minutes == -1) {
+                        s_state.sleep_minutes = 0;
+                        s_state.is_playing = false;
+                        ui_round_update_status(&s_state);
+                    } else if (s_state.current_chapter_idx + 1 < s_chapter_count) {
+                        play_chapter_index(s_state.current_chapter_idx + 1, 0);
+                    } else {
+                        s_state.is_playing = false;
+                        ui_round_update_status(&s_state);
+                    }
+                    break;
+
+                case CMD_VOICE_START:
+                    if (s_state.output_mode == OUTPUT_LOCAL && s_state.is_playing) {
+                        local_player_pause();
+                    }
+                    voice_search_start();
+                    break;
+
+                case CMD_VOICE_STOP: {
+                    voice_result_t vr;
+                    if (voice_search_stop_and_recognize(&vr) == ESP_OK) {
+                        snprintf(s_state.status_text, sizeof(s_state.status_text), "搜: %.120s", vr.search);
+                        ui_round_update_status(&s_state);
+                        int n = orange_api_search_books(vr.search, s_books, MAX_BOOKS);
+                        if (n == 0 && vr.author[0] && strcmp(vr.author, vr.search) != 0) {
+                            n = orange_api_search_books(vr.author, s_books, MAX_BOOKS);
+                        }
+                        s_book_count = n;
+                        ui_round_update_books(s_books, s_book_count, SHELF_ALL);
+                        if (n > 0) {
+                            ui_round_show_shelf();
+                        } else {
+                            snprintf(s_state.status_text, sizeof(s_state.status_text), "未找到: %.100s", vr.search);
+                            ui_round_update_status(&s_state);
+                        }
+                    } else {
+                        snprintf(s_state.status_text, sizeof(s_state.status_text), "未听清，请重试");
+                        ui_round_update_status(&s_state);
+                    }
+                    break;
+                }
+            }
+        }
+
+        int64_t now_ms = esp_timer_get_time() / 1000;
+
+        // Sleep timer check
+        if (s_state.sleep_minutes > 0 && s_state.sleep_deadline_ms > 0 && now_ms >= s_state.sleep_deadline_ms) {
+            stop_current_playback();
+            s_state.sleep_minutes = 0;
+            s_state.sleep_deadline_ms = 0;
+            ui_round_update_status(&s_state);
+        }
+
+        // Smooth local 1s tick + lightweight 5s DLNA poll (keeps pause/play snappy!)
+        static int64_t last_tick_ms = 0;
+        if (s_state.is_playing && now_ms - last_tick_ms >= 1000) {
+            last_tick_ms = now_ms;
+            s_state.pos_sec++;
+            ui_round_update_status(&s_state);
+        }
+
+        if (s_state.is_playing && now_ms - last_poll_ms >= 5000) {
+            last_poll_ms = now_ms;
+            if (s_state.output_mode == OUTPUT_DLNA) {
+                int p = s_state.pos_sec, d = s_state.dur_sec;
+                if (dlna_get_position(&p, &d) == ESP_OK) {
+                    s_state.pos_sec = p;
+                    if (d > 0) s_state.dur_sec = d;
+                }
+                if (s_state.dur_sec > 10 && s_state.pos_sec >= s_state.dur_sec - 8) {
+                    bool playing = true, stopped = false;
+                    if (dlna_get_transport_state(&playing, &stopped) == ESP_OK && stopped) {
+                        post_cmd(CMD_TRACK_ENDED, 0, 0);
+                    }
+                }
+            } else {
+                s_state.pos_sec = local_player_get_position_sec();
+            }
+            ui_round_update_status(&s_state);
+        }
+
+        // Sync progress back to server every 12s
+        if (s_state.is_playing && s_state.has_current_book && now_ms - last_sync_ms >= 12000) {
+            last_sync_ms = now_ms;
+            if (s_state.current_chapter_idx < s_chapter_count) {
+                orange_api_report_progress(
+                    s_state.current_book.id,
+                    s_chapters[s_state.current_chapter_idx].id,
+                    s_state.pos_sec,
+                    s_state.dur_sec
+                );
+            }
+        }
+    }
+}
+
+static void co5300_rounder_cb(lv_event_t *e) {
+    lv_area_t *area = lv_event_get_invalidated_area(e);
+    if (!area) return;
+    area->x1 = area->x1 & ~1;
+    area->y1 = area->y1 & ~1;
+    area->x2 = area->x2 | 1;
+    area->y2 = area->y2 | 1;
+}
+
+static void start_display_low_dma(void) {
+    bsp_display_cfg_t cfg = {
+        .lv_adapter_cfg = ESP_LV_ADAPTER_DEFAULT_CONFIG(),
+        .rotation = ESP_LV_ADAPTER_ROTATE_0,
+        .tear_avoid_mode = ESP_LV_ADAPTER_TEAR_AVOID_MODE_NONE,
+        .touch_flags = { .swap_xy = 0, .mirror_x = 1, .mirror_y = 1 },
+    };
+    ESP_ERROR_CHECK(esp_lv_adapter_init(&cfg.lv_adapter_cfg));
+
+    esp_lcd_panel_handle_t panel = NULL;
+    esp_lcd_panel_io_handle_t io = NULL;
+    const bsp_display_config_t disp_new_cfg = {
+        .max_transfer_sz = BSP_LCD_H_RES * 20 * BSP_LCD_BITS_PER_PIXEL / 8,
+    };
+    ESP_ERROR_CHECK(bsp_display_new(&disp_new_cfg, &panel, &io));
+
+    esp_lv_adapter_display_config_t disp_cfg = {
+        .panel = panel,
+        .panel_io = io,
+        .profile = {
+            .interface = ESP_LV_ADAPTER_PANEL_IF_OTHER,
+            .rotation = cfg.rotation,
+            .hor_res = BSP_LCD_H_RES,
+            .ver_res = BSP_LCD_V_RES,
+            .buffer_height = 16,
+            .use_psram = false,
+            .enable_ppa_accel = false,
+            .require_double_buffer = false,
+        },
+        .tear_avoid_mode = cfg.tear_avoid_mode,
+    };
+    lv_display_t *disp = esp_lv_adapter_register_display(&disp_cfg);
+    assert(disp);
+    lv_display_add_event_cb(disp, co5300_rounder_cb, LV_EVENT_INVALIDATE_AREA, NULL);
+
+    esp_lcd_touch_handle_t tp = NULL;
+    ESP_ERROR_CHECK(bsp_touch_new(&cfg, &tp));
+    const esp_lv_adapter_touch_config_t touch_cfg = ESP_LV_ADAPTER_TOUCH_DEFAULT_CONFIG(disp, tp);
+    esp_lv_adapter_register_touch(&touch_cfg);
+
+    bsp_display_brightness_init();
+    ESP_ERROR_CHECK(esp_lv_adapter_start());
+}
+
+void app_main(void) {
+    esp_err_t ret = nvs_flash_init();
+    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
+        ESP_ERROR_CHECK(nvs_flash_erase());
+        ret = nvs_flash_init();
+    }
+    ESP_ERROR_CHECK(ret);
+
+    s_state.volume = 60;
+    s_state.brightness = 85;
+    s_cmd_q = xQueueCreate(16, sizeof(app_cmd_t));
+    s_books = heap_caps_calloc(MAX_BOOKS, sizeof(book_item_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_playlists = heap_caps_calloc(MAX_PLAYLISTS, sizeof(playlist_item_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_pl_books = heap_caps_calloc(MAX_BOOKS, sizeof(book_item_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_chapters = heap_caps_calloc(MAX_CHAPTERS, sizeof(chapter_item_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+
+    // Start Waveshare 1.75" 466x466 CO5300 AMOLED + CST9217 Touch + LVGL 9.4 (direct 15KB DMA buffer)
+    start_display_low_dma();
+    bsp_display_brightness_set(s_state.brightness);
+
+    // Init local ES8311 speaker
+    local_player_init(cb_local_ended);
+
+    // Zero-copy embedded Chinese font from Flash XIP
+    size_t font_sz = 0;
+    const uint8_t *font_buf = get_embedded_font(&font_sz);
+
+    ui_callbacks_t cbs = {
+        .on_toggle_play = cb_toggle_play,
+        .on_prev_chapter = cb_prev_chap,
+        .on_next_chapter = cb_next_chap,
+        .on_seek_percent = cb_seek_pct,
+        .on_select_book = cb_sel_book,
+        .on_select_playlist = cb_sel_pl,
+        .on_select_playlist_book = cb_sel_pl_book,
+        .on_back_playlists = cb_back_pls,
+        .on_select_chapter = cb_sel_chap,
+        .on_switch_shelf_tab = cb_tab,
+        .on_toggle_output = cb_output,
+        .on_set_volume = cb_vol,
+        .on_set_sleep = cb_sleep,
+        .on_set_brightness = cb_bright,
+        .on_voice_start = cb_voice_start,
+        .on_voice_stop = cb_voice_stop,
+    };
+    ui_round_init(&cbs, font_buf, font_sz);
+
+    xTaskCreatePinnedToCore(app_worker_task, "app_worker", 10240, NULL, 4, NULL, 0);
+}

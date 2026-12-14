@@ -1,0 +1,8 @@
+build/
+managed_components/
+dependencies.lock
+sdkconfig
+sdkconfig.old
+main/secrets.h
+spiffs_data/*.ttf
+spiffs_data/*.ttc
