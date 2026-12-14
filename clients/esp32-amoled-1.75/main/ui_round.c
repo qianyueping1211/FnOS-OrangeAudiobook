@@ -59,6 +59,7 @@ static lv_obj_t *s_pl_header   = NULL;
 static lv_obj_t *s_pl_sub      = NULL;
 static lv_obj_t *s_pl_back     = NULL;
 static lv_obj_t *s_pl_list     = NULL;
+static bool      s_pl_in_detail = false;
 
 // Tile 3: Apple Watch 2x2 Control Center
 static lv_obj_t *s_cc_wifi_dot = NULL;
@@ -150,10 +151,12 @@ static void on_tab_click(lv_event_t *e) {
         if (l) lv_obj_set_style_text_color(l, act ? C_BG : C_TEXT2, 0);
     }
     lv_obj_clean(s_shelf_list);
-    lv_obj_t *ld = lv_label_create(s_shelf_list);
-    lv_obj_set_style_text_font(ld, fmd(), 0);
-    lv_obj_set_style_text_color(ld, C_TEXT2, 0);
-    lv_label_set_text(ld, "加载中...");
+    if (s_active_tab != SHELF_ALL) {
+        lv_obj_t *ld = lv_label_create(s_shelf_list);
+        lv_obj_set_style_text_font(ld, fmd(), 0);
+        lv_obj_set_style_text_color(ld, C_TEXT2, 0);
+        lv_label_set_text(ld, "加载中...");
+    }
     if (s_cbs.on_switch_shelf_tab) s_cbs.on_switch_shelf_tab(s_active_tab);
 }
 
@@ -382,7 +385,7 @@ static void build_tile_shelf(lv_obj_t *parent) {
     lv_obj_set_flex_align(seg, LV_FLEX_ALIGN_SPACE_BETWEEN, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_remove_flag(seg, LV_OBJ_FLAG_SCROLLABLE);
 
-    const char *tabs[3] = { "最近", "全部", "收藏" };
+    const char *tabs[3] = { "最近", "搜索", "收藏" };
     for (int i = 0; i < 3; i++) {
         s_tab_btns[i] = lv_button_create(seg);
         style_flat_btn(s_tab_btns[i], i == 0 ? C_ORANGE : C_CARD, 88, 28, 14);
@@ -432,14 +435,14 @@ static void build_tile_playlists(lv_obj_t *parent) {
     lv_obj_align(s_pl_sub, LV_ALIGN_TOP_MID, 0, 56);
 
     s_pl_back = lv_button_create(parent);
-    style_flat_btn(s_pl_back, C_CARD, 66, 32, 16);
-    lv_obj_align(s_pl_back, LV_ALIGN_TOP_MID, -124, 24);
+    style_flat_btn(s_pl_back, C_ORANGE_BG, 118, 30, 15);
+    lv_obj_align(s_pl_back, LV_ALIGN_TOP_MID, 0, 54);
     lv_obj_add_event_cb(s_pl_back, on_pl_back_click, LV_EVENT_CLICKED, NULL);
     lv_obj_add_flag(s_pl_back, LV_OBJ_FLAG_HIDDEN);
     lv_obj_t *lb = lv_label_create(s_pl_back);
     lv_obj_set_style_text_font(lb, fxs(), 0);
     lv_obj_set_style_text_color(lb, C_ORANGE, 0);
-    lv_label_set_text(lb, "返回");
+    lv_label_set_text(lb, "返回书单");
     lv_obj_center(lb);
 
     s_pl_list = lv_obj_create(parent);
@@ -915,22 +918,27 @@ static void add_book_card(lv_obj_t *list, const book_item_t *b, int idx, lv_even
     lv_label_set_text(ic, LV_SYMBOL_AUDIO);
     lv_obj_center(ic);
 
-    // Title & subtitle
+    // Single-line scrolling title (no "点击收听" clutter, zero 2-line overlap)
+    bool has_sub = (b->last_chapter_title[0] != '\0');
     lv_obj_t *t = lv_label_create(card);
-    lv_obj_set_width(t, is_cur ? 216 : 236);
-    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
+    lv_obj_set_size(t, is_cur ? 216 : 236, 26);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_set_style_text_font(t, fmd(), 0);
     lv_obj_set_style_text_color(t, C_WHITE, 0);
     lv_label_set_text(t, b->title);
-    lv_obj_align(t, LV_ALIGN_TOP_LEFT, 72, 14);
+    if (has_sub) {
+        lv_obj_align(t, LV_ALIGN_TOP_LEFT, 72, 13);
 
-    lv_obj_t *sub = lv_label_create(card);
-    lv_obj_set_width(sub, is_cur ? 216 : 236);
-    lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
-    lv_obj_set_style_text_font(sub, fxs(), 0);
-    lv_obj_set_style_text_color(sub, is_cur ? C_ORANGE : C_TEXT2, 0);
-    lv_label_set_text(sub, b->last_chapter_title[0] ? b->last_chapter_title : "点击收听");
-    lv_obj_align(sub, LV_ALIGN_BOTTOM_LEFT, 72, -14);
+        lv_obj_t *sub = lv_label_create(card);
+        lv_obj_set_size(sub, is_cur ? 216 : 236, 20);
+        lv_label_set_long_mode(sub, LV_LABEL_LONG_DOT);
+        lv_obj_set_style_text_font(sub, fxs(), 0);
+        lv_obj_set_style_text_color(sub, is_cur ? C_ORANGE : C_TEXT2, 0);
+        lv_label_set_text(sub, b->last_chapter_title);
+        lv_obj_align(sub, LV_ALIGN_BOTTOM_LEFT, 72, -13);
+    } else {
+        lv_obj_align(t, LV_ALIGN_LEFT_MID, 72, 0);
+    }
 
     if (is_cur) {
         lv_obj_t *dot = lv_obj_create(card);
@@ -957,10 +965,39 @@ void ui_round_update_books(const book_item_t *books, int count, shelf_tab_t acti
     lv_obj_clean(s_shelf_list);
     int limit = count > 18 ? 18 : count;
     if (limit == 0) {
-        lv_obj_t *em = lv_label_create(s_shelf_list);
-        lv_obj_set_style_text_font(em, fmd(), 0);
-        lv_obj_set_style_text_color(em, C_TEXT2, 0);
-        lv_label_set_text(em, "暂无书籍");
+        if (active_tab == SHELF_ALL) {
+            lv_obj_t *tip = lv_obj_create(s_shelf_list);
+            lv_obj_set_size(tip, 316, 150);
+            lv_obj_set_style_bg_color(tip, C_CARD, 0);
+            lv_obj_set_style_bg_opa(tip, LV_OPA_COVER, 0);
+            lv_obj_set_style_radius(tip, 24, 0);
+            lv_obj_set_style_border_width(tip, 0, 0);
+            lv_obj_set_style_pad_all(tip, 16, 0);
+            lv_obj_remove_flag(tip, LV_OBJ_FLAG_SCROLLABLE);
+
+            lv_obj_t *l1 = lv_label_create(tip);
+            lv_obj_set_style_text_font(l1, fmd(), 0);
+            lv_obj_set_style_text_color(l1, C_WHITE, 0);
+            lv_label_set_text(l1, "按住右侧键语音搜索");
+            lv_obj_align(l1, LV_ALIGN_TOP_MID, 0, 12);
+
+            lv_obj_t *l2 = lv_label_create(tip);
+            lv_obj_set_style_text_font(l2, fxs(), 0);
+            lv_obj_set_style_text_color(l2, C_ORANGE, 0);
+            lv_label_set_text(l2, "“找一下 樊登的 思考快与慢”");
+            lv_obj_align(l2, LV_ALIGN_CENTER, 0, 10);
+
+            lv_obj_t *l3 = lv_label_create(tip);
+            lv_obj_set_style_text_font(l3, fxs(), 0);
+            lv_obj_set_style_text_color(l3, C_TEXT2, 0);
+            lv_label_set_text(l3, "“播放 陈蕾的 书”");
+            lv_obj_align(l3, LV_ALIGN_BOTTOM_MID, 0, -10);
+        } else {
+            lv_obj_t *em = lv_label_create(s_shelf_list);
+            lv_obj_set_style_text_font(em, fmd(), 0);
+            lv_obj_set_style_text_color(em, C_TEXT2, 0);
+            lv_label_set_text(em, "暂无书籍");
+        }
     } else {
         for (int i = 0; i < limit; i++) add_book_card(s_shelf_list, &books[i], i, on_book_click);
     }
@@ -971,10 +1008,12 @@ void ui_round_update_books(const book_item_t *books, int count, shelf_tab_t acti
 void ui_round_update_playlists(const playlist_item_t *pls, int count) {
     bsp_display_lock(-1);
 
+    s_pl_in_detail = false;
     lv_label_set_text(s_pl_header, "书单");
     char sbuf[32];
     snprintf(sbuf, sizeof(sbuf), "共 %d 个书单", count);
     lv_label_set_text(s_pl_sub, sbuf);
+    lv_obj_remove_flag(s_pl_sub, LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_flag(s_pl_back, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clean(s_pl_list);
 
@@ -1025,10 +1064,9 @@ void ui_round_update_playlists(const playlist_item_t *pls, int count) {
 void ui_round_update_playlist_books(const char *pl_title, const book_item_t *books, int count) {
     bsp_display_lock(-1);
 
+    s_pl_in_detail = true;
     lv_label_set_text(s_pl_header, pl_title && pl_title[0] ? pl_title : "书单");
-    char sbuf[32];
-    snprintf(sbuf, sizeof(sbuf), "共 %d 本书", count);
-    lv_label_set_text(s_pl_sub, sbuf);
+    lv_obj_add_flag(s_pl_sub, LV_OBJ_FLAG_HIDDEN);
     lv_obj_remove_flag(s_pl_back, LV_OBJ_FLAG_HIDDEN);
     lv_obj_clean(s_pl_list);
 
@@ -1090,6 +1128,23 @@ void ui_round_show_shelf(void) {
     lv_tileview_set_tile_by_index(s_tv, 1, 0, LV_ANIM_OFF);
     update_page_dots(1);
     bsp_display_unlock();
+}
+
+void ui_round_go_back(void) {
+    bool call_pl_back = false;
+    bsp_display_lock(-1);
+    if (s_chap_ovl && !lv_obj_has_flag(s_chap_ovl, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_add_flag(s_chap_ovl, LV_OBJ_FLAG_HIDDEN);
+    } else if (s_tv && lv_tileview_get_tile_active(s_tv) == s_tile[2] && s_pl_in_detail) {
+        call_pl_back = true;
+    } else if (s_tv && lv_tileview_get_tile_active(s_tv) != s_tile[0]) {
+        lv_tileview_set_tile_by_index(s_tv, 0, 0, LV_ANIM_OFF);
+        update_page_dots(0);
+    }
+    bsp_display_unlock();
+    if (call_pl_back && s_cbs.on_back_playlists) {
+        s_cbs.on_back_playlists();
+    }
 }
 
 void ui_round_set_voice_banner(const char *msg) {

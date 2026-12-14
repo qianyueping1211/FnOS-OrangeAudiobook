@@ -45,6 +45,7 @@ typedef enum {
     CMD_TRACK_ENDED,
     CMD_VOICE_START,
     CMD_VOICE_STOP,
+    CMD_GO_BACK,
 } app_cmd_type_t;
 
 typedef struct {
@@ -58,6 +59,8 @@ static QueueHandle_t s_cmd_q = NULL;
 static app_status_t    s_state = {0};
 static book_item_t    *s_books = NULL;
 static int             s_book_count = 0;
+static book_item_t    *s_search_books = NULL;
+static int             s_search_count = 0;
 static shelf_tab_t     s_shelf_tab = SHELF_RECENT;
 static playlist_item_t *s_playlists = NULL;
 static int             s_playlist_count = 0;
@@ -188,10 +191,16 @@ static void load_book_and_optionally_play(const book_item_t *book, bool auto_pla
 
 static void load_shelf(shelf_tab_t tab) {
     s_shelf_tab = tab;
-    if (tab == SHELF_RECENT) s_book_count = orange_api_get_recent(s_books, MAX_BOOKS);
-    else if (tab == SHELF_ALL) s_book_count = orange_api_get_books(s_books, MAX_BOOKS);
-    else s_book_count = orange_api_get_favorites(s_books, MAX_BOOKS);
-    ui_round_update_books(s_books, s_book_count, tab);
+    if (tab == SHELF_RECENT) {
+        s_book_count = orange_api_get_recent(s_books, MAX_BOOKS);
+        ui_round_update_books(s_books, s_book_count, tab);
+    } else if (tab == SHELF_ALL) {
+        // Search tab: only populated after voice search (no full-library dump)
+        ui_round_update_books(s_search_books, s_search_count, tab);
+    } else {
+        s_book_count = orange_api_get_favorites(s_books, MAX_BOOKS);
+        ui_round_update_books(s_books, s_book_count, tab);
+    }
 }
 
 static void app_worker_task(void *arg) {
@@ -231,7 +240,7 @@ static void app_worker_task(void *arg) {
     if (s_book_count > 0) {
         load_book_and_optionally_play(&s_books[0], false);
     } else {
-        load_shelf(SHELF_ALL);
+        load_shelf(SHELF_FAVORITES);
         if (s_book_count > 0) load_book_and_optionally_play(&s_books[0], false);
     }
 
@@ -295,7 +304,11 @@ static void app_worker_task(void *arg) {
                     break;
 
                 case CMD_SELECT_BOOK:
-                    if (cmd.arg1 >= 0 && cmd.arg1 < s_book_count) {
+                    if ((shelf_tab_t)cmd.arg2 == SHELF_ALL) {
+                        if (cmd.arg1 >= 0 && cmd.arg1 < s_search_count) {
+                            load_book_and_optionally_play(&s_search_books[cmd.arg1], true);
+                        }
+                    } else if (cmd.arg1 >= 0 && cmd.arg1 < s_book_count) {
                         load_book_and_optionally_play(&s_books[cmd.arg1], true);
                     }
                     break;
@@ -388,21 +401,22 @@ static void app_worker_task(void *arg) {
                     ui_round_set_voice_banner("正在识别...");
                     voice_result_t vr;
                     if (voice_search_stop_and_recognize(&vr) == ESP_OK) {
-                        int n = orange_api_search_books(vr.search, s_books, MAX_BOOKS);
+                        int n = orange_api_search_books(vr.search, s_search_books, MAX_BOOKS);
                         if (n == 0 && vr.author[0] && strcmp(vr.author, vr.search) != 0) {
-                            n = orange_api_search_books(vr.author, s_books, MAX_BOOKS);
+                            n = orange_api_search_books(vr.author, s_search_books, MAX_BOOKS);
                         }
-                        s_book_count = n;
-                        ui_round_update_books(s_books, s_book_count, SHELF_ALL);
+                        s_search_count = n;
+                        ui_round_update_books(s_search_books, s_search_count, SHELF_ALL);
                         ui_round_set_voice_banner(NULL);
                         if (n > 0) {
                             if (strcmp(vr.action, "play") == 0) {
                                 ui_round_show_player();
-                                load_book_and_optionally_play(&s_books[0], true);
+                                load_book_and_optionally_play(&s_search_books[0], true);
                             } else {
                                 ui_round_show_shelf();
                             }
                         } else {
+                            ui_round_show_shelf();
                             snprintf(s_state.status_text, sizeof(s_state.status_text), "未找到: %.100s", vr.search);
                             ui_round_update_status(&s_state);
                         }
@@ -413,6 +427,10 @@ static void app_worker_task(void *arg) {
                     }
                     break;
                 }
+
+                case CMD_GO_BACK:
+                    ui_round_go_back();
+                    break;
             }
         }
 
@@ -437,9 +455,9 @@ static void app_worker_task(void *arg) {
         if (s_state.is_playing && now_ms - last_poll_ms >= 5000) {
             last_poll_ms = now_ms;
             if (s_state.output_mode == OUTPUT_DLNA) {
-                int p = s_state.pos_sec, d = s_state.dur_sec;
+                int p = 0, d = 0;
                 if (dlna_get_position(&p, &d) == ESP_OK) {
-                    s_state.pos_sec = p;
+                    if (p > 0) s_state.pos_sec = p;
                     if (d > 0) s_state.dur_sec = d;
                 }
                 if (s_state.dur_sec > 10 && s_state.pos_sec >= s_state.dur_sec - 8) {
@@ -449,7 +467,8 @@ static void app_worker_task(void *arg) {
                     }
                 }
             } else {
-                s_state.pos_sec = local_player_get_position_sec();
+                int lp = local_player_get_position_sec();
+                if (lp > 0) s_state.pos_sec = lp;
             }
             ui_round_update_status(&s_state);
         }
@@ -534,21 +553,36 @@ static void side_button_task(void *arg) {
     gpio_config(&io_conf);
 
     bool pressed = false;
+    bool voice_active = false;
+    int64_t press_ms = 0;
     while (1) {
         bool down = (gpio_get_level(GPIO_NUM_0) == 0);
+        int64_t now = esp_timer_get_time() / 1000;
         if (down && !pressed) {
-            vTaskDelay(pdMS_TO_TICKS(40));
+            vTaskDelay(pdMS_TO_TICKS(35));
             if (gpio_get_level(GPIO_NUM_0) == 0) {
                 pressed = true;
+                voice_active = false;
+                press_ms = esp_timer_get_time() / 1000;
+            }
+        } else if (down && pressed && !voice_active) {
+            if (now - press_ms >= 350) {
+                voice_active = true;
                 ESP_LOGI(TAG, "Side button HELD -> voice start");
                 post_cmd(CMD_VOICE_START, 0, 0);
             }
         } else if (!down && pressed) {
-            vTaskDelay(pdMS_TO_TICKS(40));
+            vTaskDelay(pdMS_TO_TICKS(35));
             if (gpio_get_level(GPIO_NUM_0) != 0) {
                 pressed = false;
-                ESP_LOGI(TAG, "Side button RELEASED -> voice stop");
-                post_cmd(CMD_VOICE_STOP, 0, 0);
+                if (voice_active) {
+                    voice_active = false;
+                    ESP_LOGI(TAG, "Side button RELEASED -> voice stop");
+                    post_cmd(CMD_VOICE_STOP, 0, 0);
+                } else {
+                    ESP_LOGI(TAG, "Side button SHORT CLICK -> go back");
+                    post_cmd(CMD_GO_BACK, 0, 0);
+                }
             }
         }
         vTaskDelay(pdMS_TO_TICKS(25));
@@ -567,6 +601,7 @@ void app_main(void) {
     s_state.brightness = 85;
     s_cmd_q = xQueueCreate(16, sizeof(app_cmd_t));
     s_books = heap_caps_calloc(MAX_BOOKS, sizeof(book_item_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    s_search_books = heap_caps_calloc(MAX_BOOKS, sizeof(book_item_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_playlists = heap_caps_calloc(MAX_PLAYLISTS, sizeof(playlist_item_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_pl_books = heap_caps_calloc(MAX_BOOKS, sizeof(book_item_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     s_chapters = heap_caps_calloc(MAX_CHAPTERS, sizeof(chapter_item_t), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);

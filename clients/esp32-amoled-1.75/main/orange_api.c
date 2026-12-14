@@ -112,8 +112,18 @@ static void url_encode(const char *src, char *dst, size_t dst_len) {
 static void copy_jstr(cJSON *obj, const char *key, char *dst, size_t len) {
     cJSON *v = cJSON_GetObjectItemCaseSensitive(obj, key);
     if (cJSON_IsString(v) && v->valuestring) {
-        strncpy(dst, v->valuestring, len - 1);
-        dst[len - 1] = '\0';
+        const unsigned char *s = (const unsigned char *)v->valuestring;
+        size_t j = 0;
+        while (*s && j + 1 < len) {
+            // Replace full-width '｜' (U+FF5C: EF BD 9C) missing in GB2312 font with ' '
+            if (s[0] == 0xEF && s[1] == 0xBD && s[2] == 0x9C) {
+                dst[j++] = ' ';
+                s += 3;
+            } else {
+                dst[j++] = (char)*s++;
+            }
+        }
+        dst[j] = '\0';
     }
 }
 
@@ -163,9 +173,10 @@ static int parse_books_json(const char *json, book_item_t *out, int max_count, b
     cJSON *root = cJSON_Parse(json);
     if (!root) return 0;
 
-    cJSON *arr = cJSON_IsArray(root) ? root : cJSON_GetObjectItemCaseSensitive(root, "items");
-    if (!cJSON_IsArray(arr)) {
-        arr = cJSON_GetObjectItemCaseSensitive(root, "books");
+    cJSON *arr = cJSON_IsArray(root) ? root : cJSON_GetObjectItemCaseSensitive(root, "books");
+    if (!cJSON_IsArray(arr) || cJSON_GetArraySize(arr) == 0) {
+        cJSON *items = cJSON_GetObjectItemCaseSensitive(root, "items");
+        if (cJSON_IsArray(items) && cJSON_GetArraySize(items) > 0) arr = items;
     }
     if (!cJSON_IsArray(arr)) {
         cJSON_Delete(root);
@@ -287,7 +298,16 @@ int orange_api_get_playlists(playlist_item_t *out, int max_count) {
         copy_jstr(it, "id", pl->id, sizeof(pl->id));
         copy_jstr(it, "title", pl->title, sizeof(pl->title));
         if (!pl->title[0]) copy_jstr(it, "name", pl->title, sizeof(pl->title));
-        pl->book_count = copy_jint(it, "book_count", 0);
+        int cnt = copy_jint(it, "book_count", -1);
+        if (cnt < 0) {
+            cJSON *b_arr = cJSON_GetObjectItemCaseSensitive(it, "books");
+            if (cJSON_IsArray(b_arr)) cnt = cJSON_GetArraySize(b_arr);
+            else {
+                cJSON *ids = cJSON_GetObjectItemCaseSensitive(it, "book_ids");
+                cnt = cJSON_IsArray(ids) ? cJSON_GetArraySize(ids) : 0;
+            }
+        }
+        pl->book_count = cnt;
         if (pl->id[0] && pl->title[0]) count++;
     }
     cJSON_Delete(root);

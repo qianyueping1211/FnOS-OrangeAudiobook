@@ -33,4 +33,5 @@ void ui_round_update_playlist_books(const char *pl_title, const book_item_t *boo
 void ui_round_update_chapters(const char *book_title, const chapter_item_t *chapters, int count, int active_idx);
 void ui_round_show_player(void);
 void ui_round_show_shelf(void);
+void ui_round_go_back(void);
 void ui_round_set_voice_banner(const char *msg); // NULL or "" hides banner
