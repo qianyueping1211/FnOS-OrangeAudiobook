@@ -82,9 +82,12 @@ static esp_err_t do_request(const char *path, esp_http_client_method_t method,
     esp_err_t err = ESP_FAIL;
     int status = 0;
 
+    memset(out, 0, sizeof(*out));
     for (int attempt = 0; attempt < 2; attempt++) {
-        free(out->buf);
-        memset(out, 0, sizeof(*out));
+        if (attempt > 0) {
+            free(out->buf);
+            memset(out, 0, sizeof(*out));
+        }
         esp_http_client_handle_t client = ensure_http_client(url, out);
         if (!client) {
             err = ESP_FAIL;
