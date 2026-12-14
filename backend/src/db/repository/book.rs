@@ -146,7 +146,9 @@ impl BookRepository {
 
     /// Persist one lazily fetched page for a source-backed book.
     /// Chapter IDs are derived from the stable source chapter reference so
-    /// retries and concurrent detail requests remain idempotent.
+    /// retries and concurrent detail requests remain idempotent. A chapter that
+    /// is already stored takes the source's current title, duration and order
+    /// unless it was corrected by hand.
     pub async fn append_source_chapters(
         &self,
         book_id: &str,
@@ -163,10 +165,15 @@ impl BookRepository {
                         &chapter.id,
                     ]);
                     tx.execute(
-                        "INSERT OR IGNORE INTO chapters
+                        "INSERT INTO chapters
                          (id, book_id, title, path, duration, chapter_index, is_extra, hash,
                           manual_corrected, start_time, end_time)
-                         VALUES (?, ?, ?, ?, ?, ?, 0, NULL, 0, NULL, NULL)",
+                         VALUES (?, ?, ?, ?, ?, ?, 0, NULL, 0, NULL, NULL)
+                         ON CONFLICT(id) DO UPDATE SET
+                           title = excluded.title,
+                           duration = excluded.duration,
+                           chapter_index = excluded.chapter_index
+                         WHERE chapters.manual_corrected = 0",
                         rusqlite::params![
                             id,
                             book_id,

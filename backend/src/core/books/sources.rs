@@ -68,6 +68,22 @@ pub(crate) fn source_record_id(parts: &[&str]) -> String {
     format!("source-{:x}", digest.finalize())
 }
 
+/// Chapter page size used when a sync re-reads a source book; matches lazy loading.
+const SYNC_CHAPTER_PAGE_SIZE: u32 = 100;
+/// Upper bound of pages one sync reads per book (10,000 chapters).
+const SYNC_MAX_CHAPTER_PAGES: u32 = 100;
+
+fn supports_chapter_listing(plugin: &crate::plugin::types::PluginMetadata) -> bool {
+    plugin.capabilities.iter().any(|capability| {
+        matches!(
+            capability,
+            crate::plugin::types::PluginCapability::MetadataProvider(cap)
+                if cap.book_source
+                    && cap.operations.contains(&MetadataOperation::ListChapters)
+        )
+    })
+}
+
 fn source_error(message: impl Into<String>) -> TingError {
     TingError::validation(InputErrorKind::InvalidValue, "book_source", message.into())
 }
@@ -202,15 +218,7 @@ impl ScraperService {
             })?;
         let source = self.book_source(&binding.plugin_id, true).await?;
         let plugin = self.plugin_manager.get_plugin(&source.id)?;
-        let supports_listing = plugin.capabilities.iter().any(|capability| {
-            matches!(
-                capability,
-                crate::plugin::types::PluginCapability::MetadataProvider(cap)
-                    if cap.book_source
-                        && cap.operations.contains(&MetadataOperation::ListChapters)
-            )
-        });
-        if !supports_listing {
+        if !supports_chapter_listing(&plugin) {
             return Ok(None);
         }
 
@@ -397,13 +405,62 @@ impl ScraperService {
                 Some(future) => future.await,
                 None => None,
             };
+            let chapters_complete = detail.chapters_complete;
             books
                 .update_source_book(&book.id, detail, theme_color)
                 .await?;
+            if !chapters_complete && supports_chapter_listing(&plugin) {
+                self.refresh_source_chapter_pages(books, &source.id, &book)
+                    .await?;
+            }
             updated += 1;
         }
 
         Ok(updated)
+    }
+
+    /// Re-read every later chapter page of a source book during a sync, so chapters
+    /// stored by an older plugin version take the source's current order. Page 1
+    /// came with the detail call. Lazily stored pages are not necessarily the first
+    /// ones, so all pages are read rather than only as many as are stored.
+    async fn refresh_source_chapter_pages(
+        &self,
+        books: &BookRepository,
+        source_id: &crate::plugin::types::PluginId,
+        book: &crate::db::models::Book,
+    ) -> Result<()> {
+        for page_number in 2..=SYNC_MAX_CHAPTER_PAGES {
+            let request = ChapterListRequest {
+                source: SourceRef {
+                    id: Some(book.path.clone()),
+                    url: None,
+                },
+                page: page_number,
+                page_size: SYNC_CHAPTER_PAGE_SIZE,
+            };
+            request.validate().map_err(source_error)?;
+            let output = self
+                .plugin_manager
+                .invoke_metadata(
+                    source_id,
+                    MetadataOperation::ListChapters,
+                    serde_json::to_value(&request)
+                        .map_err(|error| source_error(error.to_string()))?,
+                )
+                .await?;
+            let page: ChapterPage =
+                serde_json::from_value(output).map_err(|error| source_error(error.to_string()))?;
+            page.validate().map_err(source_error)?;
+            books.append_source_chapters(&book.id, &page.items).await?;
+            // Without an explicit answer, a short page is the last one.
+            let has_more = page
+                .has_more
+                .unwrap_or(page.items.len() >= SYNC_CHAPTER_PAGE_SIZE as usize);
+            if !has_more || page.items.is_empty() {
+                break;
+            }
+        }
+        Ok(())
     }
 
     pub async fn resolve_source_audio(

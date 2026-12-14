@@ -322,3 +322,79 @@ fn reference_hashing_is_unambiguous_and_scoped_by_plugin() {
         source_record_id(&["book", "two", "1"])
     );
 }
+
+#[tokio::test]
+async fn refetched_source_pages_take_the_current_order_except_manual_corrections() {
+    let db = Arc::new(DatabaseManager::new_in_memory().unwrap());
+    db.execute(|conn| {
+        conn.execute(
+            "INSERT INTO users (id, username, password_hash, role) VALUES ('one', 'one', '', 'user')",
+            [],
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    let books = BookRepository::new(db.clone());
+    let added = books
+        .import_source_book("source", "Source", "one", None, detail())
+        .await
+        .unwrap();
+    let page = |items: serde_json::Value| -> Vec<ting_plugin_contract::scraper::ChapterItem> {
+        serde_json::from_value(items).unwrap()
+    };
+    // An older plugin stored the newest episode first.
+    books
+        .append_source_chapters(
+            &added.book_id,
+            &page(json!([
+                {"id":"ep-3","title":"03","index":1,"duration":null,"source_url":null},
+                {"id":"ep-2","title":"02","index":2,"duration":null,"source_url":null},
+                {"id":"ep-1","title":"01","index":3,"duration":null,"source_url":null}
+            ])),
+        )
+        .await
+        .unwrap();
+    let ep2 = crate::core::books::sources::source_record_id(&["chapter", &added.book_id, "ep-2"]);
+    db.execute(move |conn| {
+        conn.execute(
+            "UPDATE chapters SET manual_corrected = 1, title = 'Hand title' WHERE id = ?",
+            [&ep2],
+        )?;
+        Ok(())
+    })
+    .await
+    .unwrap();
+    // The fixed plugin returns the same episodes in ascending order.
+    books
+        .append_source_chapters(
+            &added.book_id,
+            &page(json!([
+                {"id":"ep-1","title":"01 new","index":1,"duration":60,"source_url":null},
+                {"id":"ep-2","title":"02 new","index":2,"duration":60,"source_url":null},
+                {"id":"ep-3","title":"03 new","index":3,"duration":60,"source_url":null}
+            ])),
+        )
+        .await
+        .unwrap();
+    let chapters = crate::db::repository::ChapterRepository::new(db.clone())
+        .find_by_book(&added.book_id)
+        .await
+        .unwrap();
+    let by_path = |path: &str| {
+        chapters
+            .iter()
+            .find(|chapter| chapter.path == path)
+            .cloned()
+            .unwrap()
+    };
+    assert_eq!(chapters.len(), 4);
+    assert_eq!(by_path("ep-1").chapter_index, Some(1));
+    assert_eq!(by_path("ep-1").title.as_deref(), Some("01 new"));
+    assert_eq!(by_path("ep-1").duration, Some(60));
+    assert_eq!(by_path("ep-3").chapter_index, Some(3));
+    // A hand-corrected chapter keeps its stored values.
+    assert_eq!(by_path("ep-2").chapter_index, Some(2));
+    assert_eq!(by_path("ep-2").title.as_deref(), Some("Hand title"));
+    assert_eq!(by_path("ep-2").duration, None);
+}

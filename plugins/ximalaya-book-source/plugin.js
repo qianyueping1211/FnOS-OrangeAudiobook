@@ -122,14 +122,15 @@ function chapterFromTrack(track, index) {
 }
 
 /**
- * 章节列表：主接口用 mobile/v1/album/track（正序），返回 list 与 maxPageId。
- * 主接口对少数专辑会报“已下架”，这时退到 others/ca 接口再取一次。
+ * 章节列表：主接口用 mobile/v1/album/track，isAsc=true 为正序（第 1 集在前），返回 list 与 maxPageId。
+ * 主接口对少数专辑会报“已下架”，这时退到 others/ca 接口再取一次，路径里的 true 同样表示正序。
+ * 必须用正序：章节序号按返回顺序分配，倒序会让最新一集排在最前，且新集上线后序号整体错位。
  */
 async function fetchTrackPage(albumId, page, pageSize) {
   const size = Math.min(Math.max(1, pageSize), MAX_PAGE_SIZE);
   const main = await getJson(
     `https://mobile.ximalaya.com/mobile/v1/album/track?albumId=${albumId}` +
-      `&pageId=${page}&pageSize=${size}&isAsc=false&device=android`,
+      `&pageId=${page}&pageSize=${size}&isAsc=true&device=android`,
   );
   const mainData = (main && main.data) || {};
   const mainList = Array.isArray(mainData.list) ? mainData.list : [];
@@ -142,7 +143,7 @@ async function fetchTrackPage(albumId, page, pageSize) {
   }
 
   const backup = await getJson(
-    `https://mobile.ximalaya.com/mobile/others/ca/album/track/${albumId}/false/${page}/${size}`,
+    `https://mobile.ximalaya.com/mobile/others/ca/album/track/${albumId}/true/${page}/${size}`,
   );
   const backupList =
     backup && backup.tracks && Array.isArray(backup.tracks.list) ? backup.tracks.list : [];
