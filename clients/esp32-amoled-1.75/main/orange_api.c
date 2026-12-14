@@ -4,6 +4,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
@@ -14,6 +16,8 @@ static const char *TAG = "orange_api";
 static const char *HTTP_UA = "Mozilla/5.0 (OrangeAudiobook-ESP32)";
 
 static char s_token[512] = "";
+static esp_http_client_handle_t s_http = NULL;
+static SemaphoreHandle_t s_http_mux = NULL;
 
 typedef struct {
     char  *buf;
@@ -41,42 +45,78 @@ static esp_err_t http_event_cb(esp_http_client_event_t *evt) {
     return ESP_OK;
 }
 
+static esp_http_client_handle_t ensure_http_client(const char *url, http_buf_t *out) {
+    if (!s_http) {
+        esp_http_client_config_t cfg = {
+            .url = url,
+            .method = HTTP_METHOD_GET,
+            .timeout_ms = 6000,
+            .buffer_size = 4096,
+            .buffer_size_tx = 2048,
+            .keep_alive_enable = true,
+            .keep_alive_idle = 30,
+            .keep_alive_interval = 5,
+            .keep_alive_count = 3,
+            .user_agent = HTTP_UA,
+            .crt_bundle_attach = esp_crt_bundle_attach,
+            .event_handler = http_event_cb,
+            .user_data = out,
+        };
+        s_http = esp_http_client_init(&cfg);
+    } else {
+        esp_http_client_set_url(s_http, url);
+        esp_http_client_set_user_data(s_http, out);
+    }
+    return s_http;
+}
+
 static esp_err_t do_request(const char *path, esp_http_client_method_t method,
                             const char *post_body, bool use_auth,
                             http_buf_t *out, int *out_status) {
+    if (!s_http_mux) s_http_mux = xSemaphoreCreateMutex();
+    xSemaphoreTake(s_http_mux, portMAX_DELAY);
+
     char url[1400];
     snprintf(url, sizeof(url), "%s%s", APP_SERVER_URL, path);
 
-    memset(out, 0, sizeof(*out));
-    esp_http_client_config_t cfg = {
-        .url = url,
-        .method = method,
-        .timeout_ms = 12000,
-        .buffer_size = 4096,
-        .buffer_size_tx = 2048,
-        .user_agent = HTTP_UA,
-        .crt_bundle_attach = esp_crt_bundle_attach,
-        .event_handler = http_event_cb,
-        .user_data = out,
-    };
+    esp_err_t err = ESP_FAIL;
+    int status = 0;
 
-    esp_http_client_handle_t client = esp_http_client_init(&cfg);
-    if (!client) return ESP_FAIL;
+    for (int attempt = 0; attempt < 2; attempt++) {
+        free(out->buf);
+        memset(out, 0, sizeof(*out));
+        esp_http_client_handle_t client = ensure_http_client(url, out);
+        if (!client) {
+            err = ESP_FAIL;
+            break;
+        }
+        esp_http_client_set_method(client, method);
+        if (use_auth && s_token[0]) {
+            char auth[560];
+            snprintf(auth, sizeof(auth), "Bearer %s", s_token);
+            esp_http_client_set_header(client, "Authorization", auth);
+        } else {
+            esp_http_client_delete_header(client, "Authorization");
+        }
+        if (post_body) {
+            esp_http_client_set_header(client, "Content-Type", "application/json");
+            esp_http_client_set_post_field(client, post_body, strlen(post_body));
+        } else {
+            esp_http_client_delete_header(client, "Content-Type");
+            esp_http_client_set_post_field(client, NULL, 0);
+        }
 
-    if (use_auth && s_token[0]) {
-        char auth[560];
-        snprintf(auth, sizeof(auth), "Bearer %s", s_token);
-        esp_http_client_set_header(client, "Authorization", auth);
+        err = esp_http_client_perform(client);
+        status = esp_http_client_get_status_code(client);
+        if (err == ESP_OK) break;
+
+        // Stale keep-alive socket: recreate and retry once
+        esp_http_client_cleanup(s_http);
+        s_http = NULL;
     }
-    if (post_body) {
-        esp_http_client_set_header(client, "Content-Type", "application/json");
-        esp_http_client_set_post_field(client, post_body, strlen(post_body));
-    }
 
-    esp_err_t err = esp_http_client_perform(client);
-    int status = esp_http_client_get_status_code(client);
     if (out_status) *out_status = status;
-    esp_http_client_cleanup(client);
+    xSemaphoreGive(s_http_mux);
 
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "HTTP %s failed: %s", path, esp_err_to_name(err));

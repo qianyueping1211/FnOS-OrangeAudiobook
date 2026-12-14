@@ -77,7 +77,7 @@ static void player_task(void *arg) {
     esp_http_client_config_t cfg = {
         .url = s_play_url,
         .method = HTTP_METHOD_GET,
-        .timeout_ms = 12000,
+        .timeout_ms = 5000,
         .buffer_size = 4096,
         .buffer_size_tx = 2048,
         .user_agent = "Mozilla/5.0 (OrangeAudiobook-ESP32)",
@@ -151,13 +151,20 @@ static void player_task(void *arg) {
     int cur_hz = 44100;
     int cur_ch = 2;
     bool natural_eof = false;
+    size_t rd_off = 0; // Read cursor to avoid per-frame PSRAM memmove
 
     while (!s_stop_req) {
         if (s_paused) {
-            vTaskDelay(pdMS_TO_TICKS(50));
+            vTaskDelay(pdMS_TO_TICKS(30));
             continue;
         }
-        if (!http_eof && buffered < STREAM_INBUF_SIZE / 2) {
+        size_t avail = buffered - rd_off;
+        if (rd_off > 0 && (avail == 0 || rd_off >= STREAM_INBUF_SIZE / 2)) {
+            if (avail > 0) memmove(inbuf, inbuf + rd_off, avail);
+            buffered = avail;
+            rd_off = 0;
+        }
+        if (!http_eof && (buffered - rd_off) < STREAM_INBUF_SIZE / 2 && buffered < STREAM_INBUF_SIZE) {
             int r = esp_http_client_read(cli, (char *)(inbuf + buffered), STREAM_INBUF_SIZE - buffered);
             if (r > 0) {
                 buffered += (size_t)r;
@@ -168,14 +175,15 @@ static void player_task(void *arg) {
                 http_eof = true;
             }
         }
-        if (buffered == 0 && http_eof) {
+        avail = buffered - rd_off;
+        if (avail == 0 && http_eof) {
             natural_eof = true;
             break;
         }
 
         esp_audio_simple_dec_raw_t raw = {
-            .buffer = inbuf,
-            .len = (uint32_t)buffered,
+            .buffer = inbuf + rd_off,
+            .len = (uint32_t)avail,
             .eos = http_eof,
             .consumed = 0,
             .frame_recover = ESP_AUDIO_SIMPLE_DEC_RECOVERY_NONE,
@@ -205,19 +213,18 @@ static void player_task(void *arg) {
         }
 
         if (raw.consumed > 0) {
-            if (raw.consumed >= buffered) {
+            rd_off += raw.consumed;
+            if (rd_off >= buffered) {
+                rd_off = 0;
                 buffered = 0;
-            } else {
-                buffered -= raw.consumed;
-                memmove(inbuf, inbuf + raw.consumed, buffered);
             }
         } else if (derr != ESP_AUDIO_ERR_OK) {
             if (http_eof) {
                 natural_eof = true;
                 break;
             }
-            if (buffered >= STREAM_INBUF_SIZE) {
-                // Avoid stall on malformed chunk
+            if (avail >= STREAM_INBUF_SIZE) {
+                rd_off = 0;
                 buffered = 0;
             }
         } else if (http_eof && out.decoded_size == 0) {
@@ -387,15 +394,26 @@ esp_err_t local_player_play(const char *url) {
     return (ok == pdPASS) ? ESP_OK : ESP_FAIL;
 }
 
-void local_player_pause(void) { s_paused = true; }
-void local_player_resume(void) { s_paused = false; }
+void local_player_pause(void) {
+    s_paused = true;
+    if (s_spk) esp_codec_dev_set_out_mute(s_spk, true);
+}
+
+void local_player_resume(void) {
+    if (s_spk) {
+        esp_codec_dev_set_out_mute(s_spk, false);
+        esp_codec_dev_set_out_vol(s_spk, map_es8311_vol(s_volume));
+    }
+    s_paused = false;
+}
 
 void local_player_stop(void) {
     if (s_task) {
         s_stop_req = true;
         s_paused = false;
-        for (int i = 0; i < 60 && s_task != NULL; i++) {
-            vTaskDelay(pdMS_TO_TICKS(50));
+        if (s_spk) esp_codec_dev_set_out_mute(s_spk, true);
+        for (int i = 0; i < 120 && s_task != NULL; i++) {
+            vTaskDelay(pdMS_TO_TICKS(15));
         }
     }
     s_playing = false;

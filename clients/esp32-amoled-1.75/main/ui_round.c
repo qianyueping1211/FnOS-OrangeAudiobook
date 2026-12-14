@@ -112,6 +112,46 @@ static int s_cur_vol = 60;
 static int s_cur_bright = 80;
 static int s_cur_sleep = 0;
 static output_mode_t s_cur_out = OUTPUT_DLNA;
+static int s_active_col = 0;
+static bool s_screen_dimmed = false;
+
+static void set_list_titles_scroll(lv_obj_t *list, bool enable) {
+    if (!list) return;
+    uint32_t cnt = lv_obj_get_child_count(list);
+    for (uint32_t i = 0; i < cnt; i++) {
+        lv_obj_t *card = lv_obj_get_child(list, i);
+        // Book card children: [0]=ico_box, [1]=title label
+        if (card && lv_obj_get_child_count(card) >= 2) {
+            lv_obj_t *lbl = lv_obj_get_child(card, 1);
+            if (lbl && lv_obj_check_type(lbl, &lv_label_class)) {
+                lv_label_set_long_mode(lbl, enable ? LV_LABEL_LONG_SCROLL_CIRCULAR : LV_LABEL_LONG_CLIP);
+            }
+        }
+    }
+}
+
+static void sync_tile_marquee(int col) {
+    s_active_col = col;
+    if (s_lbl_book) lv_label_set_long_mode(s_lbl_book, col == 0 ? LV_LABEL_LONG_SCROLL_CIRCULAR : LV_LABEL_LONG_CLIP);
+    if (s_lbl_chap) lv_label_set_long_mode(s_lbl_chap, col == 0 ? LV_LABEL_LONG_SCROLL_CIRCULAR : LV_LABEL_LONG_CLIP);
+    set_list_titles_scroll(s_shelf_list, col == 1);
+    set_list_titles_scroll(s_pl_list, col == 2 && s_pl_in_detail);
+}
+
+static void amoled_idle_timer_cb(lv_timer_t *t) {
+    (void)t;
+    uint32_t idle_ms = lv_display_get_inactive_time(NULL);
+    bool voice_open = (s_voice_ovl && !lv_obj_has_flag(s_voice_ovl, LV_OBJ_FLAG_HIDDEN));
+    if (voice_open || idle_ms < 30000) {
+        if (s_screen_dimmed) {
+            s_screen_dimmed = false;
+            bsp_display_brightness_set(s_cur_bright);
+        }
+    } else if (!s_screen_dimmed) {
+        s_screen_dimmed = true;
+        bsp_display_brightness_set(10);
+    }
+}
 
 static const lv_font_t *fxs(void) { return s_font_xs ? s_font_xs : &lv_font_montserrat_14; }
 static const lv_font_t *fsm(void) { return s_font_sm ? s_font_sm : &lv_font_montserrat_16; }
@@ -145,7 +185,7 @@ static void update_page_dots(int col) {
 static void on_tile_changed(lv_event_t *e) {
     lv_obj_t *act = lv_tileview_get_tile_active(s_tv);
     for (int i = 0; i < 4; i++) {
-        if (act == s_tile[i]) { update_page_dots(i); break; }
+        if (act == s_tile[i]) { update_page_dots(i); sync_tile_marquee(i); break; }
     }
 }
 
@@ -795,11 +835,12 @@ void ui_round_init(const ui_callbacks_t *cbs, const uint8_t *font_data, size_t f
     bsp_display_lock(-1);
 
     if (font_data && font_size > 0) {
-        s_font_xs = create_cjk_font(font_data, font_size, 17, 256);
+        // Merge 17px & 18px into a single 18px font cache (~25% fewer TinyTTF rasterizations)
         s_font_sm = create_cjk_font(font_data, font_size, 18, 512);
+        s_font_xs = s_font_sm;
         s_font_md = create_cjk_font(font_data, font_size, 22, 512);
         s_font_lg = create_cjk_font(font_data, font_size, 32, 256);
-        ESP_LOGI(TAG, "Apple Watch TinyTTF CJK-safe fonts ready (%d bytes)", (int)font_size);
+        ESP_LOGI(TAG, "Apple Watch TinyTTF CJK-safe fonts ready (%d bytes, 3 sizes)", (int)font_size);
     }
 
     s_root = lv_obj_create(NULL);
@@ -849,6 +890,7 @@ void ui_round_init(const ui_callbacks_t *cbs, const uint8_t *font_data, size_t f
     build_voice_overlay(s_root);
 
     lv_screen_load(s_root);
+    lv_timer_create(amoled_idle_timer_cb, 1000, NULL);
     bsp_display_unlock();
 }
 
@@ -1069,7 +1111,7 @@ void ui_round_update_books(const book_item_t *books, int count, shelf_tab_t acti
             lv_label_set_text(em, "暂无书籍");
         }
     } else {
-        for (int i = 0; i < limit; i++) add_book_card(s_shelf_list, &books[i], i, on_book_click, true);
+        for (int i = 0; i < limit; i++) add_book_card(s_shelf_list, &books[i], i, on_book_click, s_active_col == 1);
     }
 
     bsp_display_unlock();
@@ -1147,7 +1189,7 @@ void ui_round_update_playlist_books(const char *pl_title, const book_item_t *boo
         lv_obj_set_style_text_color(em, C_TEXT2, 0);
         lv_label_set_text(em, "书单为空");
     } else {
-        for (int i = 0; i < limit; i++) add_book_card(s_pl_list, &books[i], i, on_pl_book_click, true);
+        for (int i = 0; i < limit; i++) add_book_card(s_pl_list, &books[i], i, on_pl_book_click, s_active_col == 2);
     }
 
     bsp_display_unlock();
@@ -1190,6 +1232,7 @@ void ui_round_show_player(void) {
     bsp_display_lock(-1);
     lv_tileview_set_tile_by_index(s_tv, 0, 0, LV_ANIM_OFF);
     update_page_dots(0);
+    sync_tile_marquee(0);
     bsp_display_unlock();
 }
 
@@ -1197,6 +1240,7 @@ void ui_round_show_shelf(void) {
     bsp_display_lock(-1);
     lv_tileview_set_tile_by_index(s_tv, 1, 0, LV_ANIM_OFF);
     update_page_dots(1);
+    sync_tile_marquee(1);
     bsp_display_unlock();
 }
 
@@ -1210,6 +1254,7 @@ void ui_round_go_back(void) {
     } else if (s_tv && lv_tileview_get_tile_active(s_tv) != s_tile[0]) {
         lv_tileview_set_tile_by_index(s_tv, 0, 0, LV_ANIM_OFF);
         update_page_dots(0);
+        sync_tile_marquee(0);
     }
     bsp_display_unlock();
     if (call_pl_back && s_cbs.on_back_playlists) {
@@ -1243,6 +1288,16 @@ void ui_round_set_voice_level(int level_0_100) {
         if (h < 10) h = 10;
         if (h > 64) h = 64;
         lv_obj_set_height(s_voice_bars[i], h);
+    }
+    bsp_display_unlock();
+}
+
+void ui_round_notify_activity(void) {
+    bsp_display_lock(-1);
+    lv_display_trigger_activity(NULL);
+    if (s_screen_dimmed) {
+        s_screen_dimmed = false;
+        bsp_display_brightness_set(s_cur_bright);
     }
     bsp_display_unlock();
 }

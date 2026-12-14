@@ -79,8 +79,14 @@ static void post_cmd(app_cmd_type_t t, int a1, int a2) {
     xQueueSend(s_cmd_q, &cmd, 0);
 }
 
+static void post_cmd_urgent(app_cmd_type_t t, int a1, int a2) {
+    if (!s_cmd_q) return;
+    app_cmd_t cmd = { .type = t, .arg1 = a1, .arg2 = a2 };
+    xQueueSendToFront(s_cmd_q, &cmd, 0);
+}
+
 // UI -> Controller callbacks
-static void cb_toggle_play(void) { post_cmd(CMD_TOGGLE_PLAY, 0, 0); }
+static void cb_toggle_play(void) { post_cmd_urgent(CMD_TOGGLE_PLAY, 0, 0); }
 static void cb_prev_chap(void)   { post_cmd(CMD_PREV_CHAPTER, 0, 0); }
 static void cb_next_chap(void)   { post_cmd(CMD_NEXT_CHAPTER, 0, 0); }
 static void cb_seek_pct(int p)   { post_cmd(CMD_SEEK_PCT, p, 0); }
@@ -92,12 +98,15 @@ static void cb_sel_chap(int idx) { post_cmd(CMD_SELECT_CHAPTER, idx, 0); }
 static void cb_tab(shelf_tab_t tab) { post_cmd(CMD_SWITCH_TAB, (int)tab, 0); }
 static void cb_output(output_mode_t m) { post_cmd(CMD_SET_OUTPUT, (int)m, 0); }
 static void cb_toggle_fav(void)  { post_cmd(CMD_TOGGLE_FAVORITE, 0, 0); }
-static void cb_vol(int v)        { post_cmd(CMD_SET_VOLUME, v, 0); }
+static void cb_vol(int v)        { post_cmd_urgent(CMD_SET_VOLUME, v, 0); }
 static void cb_sleep(int m)      { post_cmd(CMD_SET_SLEEP, m, 0); }
-static void cb_bright(int b)     { post_cmd(CMD_SET_BRIGHTNESS, b, 0); }
+static void cb_bright(int b)     {
+    bsp_display_brightness_set(b);
+    post_cmd_urgent(CMD_SET_BRIGHTNESS, b, 0);
+}
 static void cb_local_ended(void) { post_cmd(CMD_TRACK_ENDED, 0, 0); }
-static void cb_voice_start(void) { post_cmd(CMD_VOICE_START, 0, 0); }
-static void cb_voice_stop(void)  { post_cmd(CMD_VOICE_STOP, 0, 0); }
+static void cb_voice_start(void) { post_cmd_urgent(CMD_VOICE_START, 0, 0); }
+static void cb_voice_stop(void)  { post_cmd_urgent(CMD_VOICE_STOP, 0, 0); }
 
 extern const uint8_t _binary_font_ttf_start[];
 extern const uint8_t _binary_font_ttf_end[];
@@ -244,6 +253,19 @@ static void load_shelf(shelf_tab_t tab) {
     }
 }
 
+static void dlna_bg_task(void *arg) {
+    (void)arg;
+    dlna_init();
+    dlna_discover(2500);
+    s_state.dlna_available = dlna_is_available();
+    snprintf(s_state.dlna_name, sizeof(s_state.dlna_name), "%s", dlna_get_device_name());
+    if (s_state.output_mode == OUTPUT_DLNA && !s_state.dlna_available) {
+        s_state.output_mode = OUTPUT_LOCAL;
+    }
+    ui_round_update_status(&s_state);
+    vTaskDelete(NULL);
+}
+
 static void app_worker_task(void *arg) {
     // 1. Wait for Wi-Fi (already started in parallel inside app_main before LCD init!)
     if (!wifi_manager_is_connected()) {
@@ -257,36 +279,35 @@ static void app_worker_task(void *arg) {
     s_state.wifi_connected = true;
     wifi_manager_get_ip(s_state.ip_addr, sizeof(s_state.ip_addr));
 
-    // 2. Discover DLNA speaker (with fallback to 小爱音箱Play)
-    dlna_init();
-    dlna_discover(2500);
-    s_state.dlna_available = dlna_is_available();
-    snprintf(s_state.dlna_name, sizeof(s_state.dlna_name), "%s", dlna_get_device_name());
-    if (s_state.output_mode == OUTPUT_DLNA && !s_state.dlna_available) {
-        s_state.output_mode = OUTPUT_LOCAL;
-    }
+    // 2. Discover DLNA speaker asynchronously in background (saves 2.5s on every boot!)
+    xTaskCreatePinnedToCore(dlna_bg_task, "dlna_bg", 4096, NULL, 2, NULL, 0);
 
-    // 3. Auto-login OrangeAudiobook
+    // 3. Auto-login OrangeAudiobook immediately (persistent Keep-Alive TCP!)
     snprintf(s_state.status_text, sizeof(s_state.status_text), "自动登录橙子听书...");
     ui_round_update_status(&s_state);
     while (orange_api_login() != ESP_OK) {
         snprintf(s_state.status_text, sizeof(s_state.status_text), "登录重试中...");
         ui_round_update_status(&s_state);
-        vTaskDelay(pdMS_TO_TICKS(3000));
+        vTaskDelay(pdMS_TO_TICKS(2000));
     }
     s_state.logged_in = true;
 
-    // 4. Load favorites cache + recent shelf + playlists & prepare latest book
-    s_fav_count = orange_api_get_favorites(s_fav_books, MAX_BOOKS);
+    // 4. Prioritize Recent + First Book so player is ready in <2s, then load Favorites & Playlists
     load_shelf(SHELF_RECENT);
-    s_playlist_count = orange_api_get_playlists(s_playlists, MAX_PLAYLISTS);
-    ui_round_update_playlists(s_playlists, s_playlist_count);
     if (s_book_count > 0) {
         load_book_and_optionally_play(&s_books[0], false);
-    } else {
-        load_shelf(SHELF_FAVORITES);
-        if (s_book_count > 0) load_book_and_optionally_play(&s_books[0], false);
     }
+    s_fav_count = orange_api_get_favorites(s_fav_books, MAX_BOOKS);
+    if (s_state.has_current_book) {
+        s_state.is_favorite = is_book_in_favorites(s_state.current_book.id);
+        ui_round_update_status(&s_state);
+    } else if (s_fav_count > 0) {
+        memcpy(s_books, s_fav_books, sizeof(book_item_t) * s_fav_count);
+        s_book_count = s_fav_count;
+        load_book_and_optionally_play(&s_books[0], false);
+    }
+    s_playlist_count = orange_api_get_playlists(s_playlists, MAX_PLAYLISTS);
+    ui_round_update_playlists(s_playlists, s_playlist_count);
 
     // 5. Main command + periodic poll loop
     int64_t last_poll_ms = 0;
@@ -403,7 +424,25 @@ static void app_worker_task(void *arg) {
                     s_state.is_favorite = !s_state.is_favorite;
                     ui_round_update_status(&s_state);
                     if (orange_api_set_favorite(s_state.current_book.id, s_state.is_favorite) == ESP_OK) {
-                        s_fav_count = orange_api_get_favorites(s_fav_books, MAX_BOOKS);
+                        // Update local RAM favorites cache immediately (0 extra HTTP round-trip!)
+                        if (s_state.is_favorite) {
+                            if (!is_book_in_favorites(s_state.current_book.id) && s_fav_count < MAX_BOOKS) {
+                                memmove(&s_fav_books[1], &s_fav_books[0], sizeof(book_item_t) * s_fav_count);
+                                s_fav_books[0] = s_state.current_book;
+                                s_fav_count++;
+                            }
+                        } else {
+                            for (int i = 0; i < s_fav_count; i++) {
+                                if (strcmp(s_fav_books[i].id, s_state.current_book.id) == 0) {
+                                    if (i + 1 < s_fav_count) {
+                                        memmove(&s_fav_books[i], &s_fav_books[i + 1],
+                                                sizeof(book_item_t) * (s_fav_count - i - 1));
+                                    }
+                                    s_fav_count--;
+                                    break;
+                                }
+                            }
+                        }
                         if (s_shelf_tab == SHELF_FAVORITES) {
                             memcpy(s_books, s_fav_books, sizeof(book_item_t) * s_fav_count);
                             s_book_count = s_fav_count;
@@ -474,7 +513,7 @@ static void app_worker_task(void *arg) {
                         }
                         s_search_count = n;
                         ui_round_update_books(s_search_books, s_search_count, SHELF_ALL);
-                        vTaskDelay(pdMS_TO_TICKS(900));
+                        vTaskDelay(pdMS_TO_TICKS(300));
                         ui_round_set_voice_banner(NULL);
                         if (n > 0) {
                             if (strcmp(vr.action, "play") == 0) {
@@ -665,20 +704,22 @@ static void side_button_task(void *arg) {
         } else if (down && pressed && !voice_active) {
             if (now - press_ms >= 350) {
                 voice_active = true;
+                ui_round_notify_activity();
                 ESP_LOGI(TAG, "Side button HELD -> voice start");
-                post_cmd(CMD_VOICE_START, 0, 0);
+                post_cmd_urgent(CMD_VOICE_START, 0, 0);
             }
         } else if (!down && pressed) {
             vTaskDelay(pdMS_TO_TICKS(35));
             if (gpio_get_level(GPIO_NUM_0) != 0) {
                 pressed = false;
+                ui_round_notify_activity();
                 if (voice_active) {
                     voice_active = false;
                     ESP_LOGI(TAG, "Side button RELEASED -> voice stop");
-                    post_cmd(CMD_VOICE_STOP, 0, 0);
+                    post_cmd_urgent(CMD_VOICE_STOP, 0, 0);
                 } else {
                     ESP_LOGI(TAG, "Side button SHORT CLICK -> toggle play/pause");
-                    post_cmd(CMD_TOGGLE_PLAY, 0, 0);
+                    post_cmd_urgent(CMD_TOGGLE_PLAY, 0, 0);
                 }
             }
         }
@@ -690,8 +731,9 @@ static void side_button_task(void *arg) {
             if (i2c_master_transmit_receive(axp, &reg, 1, &sts, 1, 50) == ESP_OK && (sts & 0x08)) {
                 uint8_t clr[2] = { 0x49, (uint8_t)(sts & 0x08) };
                 i2c_master_transmit(axp, clr, 2, 50);
+                ui_round_notify_activity();
                 ESP_LOGI(TAG, "PWR button SHORT CLICK -> go back");
-                post_cmd(CMD_GO_BACK, 0, 0);
+                post_cmd_urgent(CMD_GO_BACK, 0, 0);
             }
         }
         vTaskDelay(pdMS_TO_TICKS(25));
