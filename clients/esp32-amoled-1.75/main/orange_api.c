@@ -115,10 +115,27 @@ static void copy_jstr(cJSON *obj, const char *key, char *dst, size_t len) {
         const unsigned char *s = (const unsigned char *)v->valuestring;
         size_t j = 0;
         while (*s && j + 1 < len) {
-            // Replace full-width '｜' (U+FF5C: EF BD 9C) missing in GB2312 font with ' '
-            if (s[0] == 0xEF && s[1] == 0xBD && s[2] == 0x9C) {
-                dst[j++] = ' ';
+            // Replace common Unicode punctuation missing in GB2312/Lite TTF with crisp ASCII equivalents
+            if (s[0] == 0xEF && s[1] == 0xBD && s[2] == 0x9C) { // ｜
+                dst[j++] = ' '; s += 3;
+            } else if (s[0] == 0xE2 && s[1] == 0x80 && (s[2] == 0x9C || s[2] == 0x9D)) { // “ ”
+                dst[j++] = '"'; s += 3;
+            } else if (s[0] == 0xE2 && s[1] == 0x80 && (s[2] == 0x98 || s[2] == 0x99)) { // ‘ ’
+                dst[j++] = '\''; s += 3;
+            } else if (s[0] == 0xE2 && s[1] == 0x80 && (s[2] == 0x93 || s[2] == 0x94)) { // – —
+                dst[j++] = '-'; s += 3;
+            } else if (s[0] == 0xE2 && s[1] == 0x80 && s[2] == 0xA6) { // …
+                dst[j++] = '.'; s += 3;
+            } else if (s[0] == 0xE3 && s[1] == 0x80 && s[2] == 0x90) { // 【
+                dst[j++] = '['; s += 3;
+            } else if (s[0] == 0xE3 && s[1] == 0x80 && s[2] == 0x91) { // 】
+                dst[j++] = ']'; s += 3;
+            } else if (s[0] == 0xE3 && s[1] == 0x80 && (s[2] == 0x8C || s[2] == 0x8D || s[2] == 0x8E || s[2] == 0x8F)) { // 「」『』
+                dst[j++] = '"'; s += 3;
+            } else if (s[0] == 0xE2 && s[1] == 0x80 && s[2] == 0x8B) { // zero-width space
                 s += 3;
+            } else if ((s[0] & 0xF8) == 0xF0) { // 4-byte UTF-8 emoji -> skip
+                s += (s[1] && s[2] && s[3]) ? 4 : 1;
             } else {
                 dst[j++] = (char)*s++;
             }

@@ -10,6 +10,7 @@
 #include "esp_timer.h"
 #include "esp_log.h"
 #include "driver/gpio.h"
+#include "driver/i2c_master.h"
 #include "bsp/esp-bsp.h"
 #include "bsp/display.h"
 #include "esp_lv_adapter.h"
@@ -620,7 +621,7 @@ static void start_display_low_dma(void) {
 }
 
 static void side_button_task(void *arg) {
-    // Physical side BOOT button (GPIO 0, active-low) -> Hold to Speak Voice Search
+    // 1. Physical side BOOT button (GPIO 0, active-low): Short Click = Play/Pause, Hold (>=350ms) = Voice Search
     gpio_config_t io_conf = {
         .pin_bit_mask = (1ULL << GPIO_NUM_0),
         .mode = GPIO_MODE_INPUT,
@@ -630,9 +631,27 @@ static void side_button_task(void *arg) {
     };
     gpio_config(&io_conf);
 
+    // 2. Physical PWR button via AXP2101 (0x34) INTSTS2 bit3 (PKEY_SHORT = 0x08): Short Click = Go Back
+    i2c_master_dev_handle_t axp = NULL;
+    i2c_master_bus_handle_t bus = bsp_i2c_get_handle();
+    if (bus) {
+        i2c_device_config_t dc = {
+            .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+            .device_address = 0x34,
+            .scl_speed_hz = 100000,
+        };
+        if (i2c_master_bus_add_device(bus, &dc, &axp) == ESP_OK && axp) {
+            uint8_t en[2]  = { 0x41, 0x08 }; // INTEN2: enable PKEY_SHORT
+            uint8_t clr[2] = { 0x49, 0xFF }; // INTSTS2: clear pending
+            i2c_master_transmit(axp, en, 2, 50);
+            i2c_master_transmit(axp, clr, 2, 50);
+        }
+    }
+
     bool pressed = false;
     bool voice_active = false;
     int64_t press_ms = 0;
+    int pwr_tick = 0;
     while (1) {
         bool down = (gpio_get_level(GPIO_NUM_0) == 0);
         int64_t now = esp_timer_get_time() / 1000;
@@ -658,9 +677,21 @@ static void side_button_task(void *arg) {
                     ESP_LOGI(TAG, "Side button RELEASED -> voice stop");
                     post_cmd(CMD_VOICE_STOP, 0, 0);
                 } else {
-                    ESP_LOGI(TAG, "Side button SHORT CLICK -> go back");
-                    post_cmd(CMD_GO_BACK, 0, 0);
+                    ESP_LOGI(TAG, "Side button SHORT CLICK -> toggle play/pause");
+                    post_cmd(CMD_TOGGLE_PLAY, 0, 0);
                 }
+            }
+        }
+
+        // Poll AXP2101 PWR key short-press every ~100ms
+        if (axp && (++pwr_tick >= 4)) {
+            pwr_tick = 0;
+            uint8_t reg = 0x49, sts = 0;
+            if (i2c_master_transmit_receive(axp, &reg, 1, &sts, 1, 50) == ESP_OK && (sts & 0x08)) {
+                uint8_t clr[2] = { 0x49, (uint8_t)(sts & 0x08) };
+                i2c_master_transmit(axp, clr, 2, 50);
+                ESP_LOGI(TAG, "PWR button SHORT CLICK -> go back");
+                post_cmd(CMD_GO_BACK, 0, 0);
             }
         }
         vTaskDelay(pdMS_TO_TICKS(25));

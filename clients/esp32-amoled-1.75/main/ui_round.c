@@ -657,7 +657,8 @@ static void build_chapter_overlay(lv_obj_t *parent) {
 
     s_chap_title = lv_label_create(s_chap_ovl);
     lv_obj_set_width(s_chap_title, 260);
-    lv_label_set_long_mode(s_chap_title, LV_LABEL_LONG_DOT);
+    lv_obj_set_height(s_chap_title, LV_SIZE_CONTENT);
+    lv_label_set_long_mode(s_chap_title, LV_LABEL_LONG_SCROLL_CIRCULAR);
     lv_obj_set_style_text_align(s_chap_title, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_font(s_chap_title, fmd(), 0);
     lv_obj_set_style_text_color(s_chap_title, C_WHITE, 0);
@@ -665,8 +666,8 @@ static void build_chapter_overlay(lv_obj_t *parent) {
     lv_obj_align(s_chap_title, LV_ALIGN_TOP_MID, 0, 30);
 
     s_chap_list = lv_obj_create(s_chap_ovl);
-    lv_obj_set_size(s_chap_list, 340, 326);
-    lv_obj_align(s_chap_list, LV_ALIGN_TOP_MID, 0, 72);
+    lv_obj_set_size(s_chap_list, 340, 304);
+    lv_obj_align(s_chap_list, LV_ALIGN_TOP_MID, 0, 68);
     lv_obj_set_scroll_dir(s_chap_list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(s_chap_list, LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_style_bg_opa(s_chap_list, LV_OPA_TRANSP, 0);
