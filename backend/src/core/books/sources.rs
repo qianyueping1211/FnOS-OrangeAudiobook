@@ -452,7 +452,11 @@ impl ScraperService {
                 serde_json::from_value(output).map_err(|error| source_error(error.to_string()))?;
             page.validate().map_err(source_error)?;
             books.append_source_chapters(&book.id, &page.items).await?;
-            if !page.has_more || page.items.is_empty() {
+            // Without an explicit answer, a short page is the last one.
+            let has_more = page
+                .has_more
+                .unwrap_or(page.items.len() >= SYNC_CHAPTER_PAGE_SIZE as usize);
+            if !has_more || page.items.is_empty() {
                 break;
             }
         }
