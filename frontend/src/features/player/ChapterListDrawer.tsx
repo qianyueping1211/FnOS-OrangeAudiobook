@@ -1,7 +1,7 @@
 import React from 'react';
 import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, ChevronLeft, ChevronUp, Clock, ListMusic } from 'lucide-react';
+import { ChevronLeft, ChevronUp, Clock, ListMusic } from 'lucide-react';
 import type { Book, Chapter } from '../../core/types';
 import { setAlpha, toSolidColor, isLight } from '../../core/utils/color';
 
@@ -105,12 +105,9 @@ const ChapterListDrawer: React.FC<Props> = ({
             <button
               onClick={onToggleOrder}
               title={t(chapterAscending ? 'bookshelf.ascending' : 'bookshelf.descending')}
-              className="flex items-center gap-1 px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 hover:border-primary-500 hover:text-primary-600 transition-all"
+              className="flex items-center px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 hover:border-primary-500 hover:text-primary-600 transition-all whitespace-nowrap"
             >
-              {chapterAscending ? <ChevronDown size={14} /> : <ChevronUp size={14} />}
-              <span className="hidden sm:inline">
-                {t(chapterAscending ? 'bookshelf.ascending' : 'bookshelf.descending')}
-              </span>
+              {t(chapterAscending ? 'bookshelf.ascending' : 'bookshelf.descending')}
             </button>
             <button
               onClick={onClose}

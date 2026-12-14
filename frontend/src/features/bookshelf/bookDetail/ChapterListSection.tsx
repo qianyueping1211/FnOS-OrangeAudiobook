@@ -2,8 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Play,
   ChevronLeft,
-  ChevronDown,
-  ChevronUp,
   Clock,
   ListMusic,
   Loader2,
@@ -94,13 +92,8 @@ const ChapterListSection: React.FC<Props> = ({
   const sortButton = (className = '') => (
     <button
       onClick={onToggleAscending}
-      className={`${className} items-center gap-1 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 hover:border-primary-500 hover:text-primary-600 transition-all shadow-sm sm:gap-2 sm:px-3 sm:py-2 sm:rounded-xl sm:text-sm`}
+      className={`${className} items-center px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 hover:border-primary-500 hover:text-primary-600 transition-all shadow-sm whitespace-nowrap sm:px-3 sm:py-2 sm:rounded-xl sm:text-sm`}
     >
-      {chapterAscending ? (
-        <ChevronDown size={16} className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-      ) : (
-        <ChevronUp size={16} className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-      )}
       {t(chapterAscending ? 'bookshelf.ascending' : 'bookshelf.descending')}
     </button>
   );

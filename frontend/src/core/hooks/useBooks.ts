@@ -106,7 +106,6 @@ export const useBookDetails = (id: string | undefined, entryChapterId: string | 
         if (request.signal.aborted) return;
         const fetchedBook = result.book;
         const progressRes = result.progress;
-        const rssLibrary = fetchedBook.library_type === 'rss';
         setBook(fetchedBook);
         setBookProgress(progressRes);
 
@@ -115,7 +114,7 @@ export const useBookDetails = (id: string | undefined, entryChapterId: string | 
         const settings = result.settings;
         const savedGroupOrders = readChapterGroupOrders(settings);
         const effectiveGroupOrder = findChapterGroupOrder(savedGroupOrders, fetchedBook.id)
-          ?? (rssLibrary ? 'desc' : 'asc');
+          ?? 'asc';
         setChapterGroupOrders(savedGroupOrders);
 
         if (settings.bookshelf_cover_shape) {

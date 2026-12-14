@@ -259,9 +259,8 @@ const Player: React.FC = () => {
       if (index !== -1) {
         const groupIndex = Math.floor(index / chaptersPerGroup);
         setCurrentGroupIndex(groupIndex);
-        const groupCount = Math.ceil(targetList.length / chaptersPerGroup);
-        // 从第一组进入默认正序；从最后一组（从后往前）进入默认逆序。
-        setChapterAscending(!(groupCount > 1 && groupIndex === groupCount - 1));
+        // 章节列表打开时一律正序，只跳到当前章节所在的组。
+        setChapterAscending(true);
 
         setTimeout(() => {
           const chapterEl = document.getElementById(
