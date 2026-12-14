@@ -146,6 +146,10 @@ esp_err_t voice_search_stop_and_recognize(voice_result_t *out) {
     cJSON *v;
     if (cJSON_IsString(v = cJSON_GetObjectItemCaseSensitive(root, "text")))
         snprintf(out->text, sizeof(out->text), "%s", v->valuestring);
+    if (cJSON_IsString(v = cJSON_GetObjectItemCaseSensitive(root, "action")))
+        snprintf(out->action, sizeof(out->action), "%s", v->valuestring);
+    else
+        snprintf(out->action, sizeof(out->action), "search");
     if (cJSON_IsString(v = cJSON_GetObjectItemCaseSensitive(root, "author")))
         snprintf(out->author, sizeof(out->author), "%s", v->valuestring);
     if (cJSON_IsString(v = cJSON_GetObjectItemCaseSensitive(root, "keyword")))
@@ -154,7 +158,7 @@ esp_err_t voice_search_stop_and_recognize(voice_result_t *out) {
         snprintf(out->search, sizeof(out->search), "%s", v->valuestring);
 
     cJSON_Delete(root);
-    ESP_LOGI(TAG, "ASR result: text='%s' author='%s' search='%s'", out->text, out->author, out->search);
+    ESP_LOGI(TAG, "ASR: action='%s' text='%s' author='%s' search='%s'", out->action, out->text, out->author, out->search);
     return out->search[0] ? ESP_OK : ESP_ERR_NOT_FOUND;
 }
 

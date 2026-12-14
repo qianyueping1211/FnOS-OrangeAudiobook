@@ -6,6 +6,7 @@
 
 typedef struct {
     char text[128];
+    char action[16]; // "play" or "search"
     char author[64];
     char keyword[96];
     char search[96];

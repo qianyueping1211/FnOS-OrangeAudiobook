@@ -9,6 +9,7 @@
 #include "esp_heap_caps.h"
 #include "esp_timer.h"
 #include "esp_log.h"
+#include "driver/gpio.h"
 #include "bsp/esp-bsp.h"
 #include "bsp/display.h"
 #include "esp_lv_adapter.h"
@@ -252,8 +253,11 @@ static void app_worker_task(void *arg) {
                 case CMD_TOGGLE_PLAY:
                     if (!s_state.has_current_book || s_chapter_count == 0) break;
                     if (s_state.is_playing) {
-                        if (s_state.output_mode == OUTPUT_DLNA) dlna_pause();
-                        else local_player_pause();
+                        if (s_state.output_mode == OUTPUT_DLNA) {
+                            if (dlna_pause() != ESP_OK) dlna_stop();
+                        } else {
+                            local_player_pause();
+                        }
                         s_state.is_playing = false;
                         ui_round_update_status(&s_state);
                     } else {
@@ -380,6 +384,7 @@ static void app_worker_task(void *arg) {
                     break;
 
                 case CMD_VOICE_START:
+                    ui_round_set_voice_banner("正在聆听，松开结束");
                     if (s_state.output_mode == OUTPUT_LOCAL && s_state.is_playing) {
                         local_player_pause();
                     }
@@ -387,23 +392,29 @@ static void app_worker_task(void *arg) {
                     break;
 
                 case CMD_VOICE_STOP: {
+                    ui_round_set_voice_banner("正在识别...");
                     voice_result_t vr;
                     if (voice_search_stop_and_recognize(&vr) == ESP_OK) {
-                        snprintf(s_state.status_text, sizeof(s_state.status_text), "搜: %.120s", vr.search);
-                        ui_round_update_status(&s_state);
                         int n = orange_api_search_books(vr.search, s_books, MAX_BOOKS);
                         if (n == 0 && vr.author[0] && strcmp(vr.author, vr.search) != 0) {
                             n = orange_api_search_books(vr.author, s_books, MAX_BOOKS);
                         }
                         s_book_count = n;
                         ui_round_update_books(s_books, s_book_count, SHELF_ALL);
+                        ui_round_set_voice_banner(NULL);
                         if (n > 0) {
-                            ui_round_show_shelf();
+                            if (strcmp(vr.action, "play") == 0) {
+                                ui_round_show_player();
+                                load_book_and_optionally_play(&s_books[0], true);
+                            } else {
+                                ui_round_show_shelf();
+                            }
                         } else {
                             snprintf(s_state.status_text, sizeof(s_state.status_text), "未找到: %.100s", vr.search);
                             ui_round_update_status(&s_state);
                         }
                     } else {
+                        ui_round_set_voice_banner(NULL);
                         snprintf(s_state.status_text, sizeof(s_state.status_text), "未听清，请重试");
                         ui_round_update_status(&s_state);
                     }
@@ -486,7 +497,7 @@ static void start_display_low_dma(void) {
     esp_lcd_panel_handle_t panel = NULL;
     esp_lcd_panel_io_handle_t io = NULL;
     const bsp_display_config_t disp_new_cfg = {
-        .max_transfer_sz = BSP_LCD_H_RES * 20 * BSP_LCD_BITS_PER_PIXEL / 8,
+        .max_transfer_sz = BSP_LCD_H_RES * 36 * BSP_LCD_BITS_PER_PIXEL / 8,
     };
     ESP_ERROR_CHECK(bsp_display_new(&disp_new_cfg, &panel, &io));
 
@@ -498,7 +509,7 @@ static void start_display_low_dma(void) {
             .rotation = cfg.rotation,
             .hor_res = BSP_LCD_H_RES,
             .ver_res = BSP_LCD_V_RES,
-            .buffer_height = 16,
+            .buffer_height = 32,
             .use_psram = false,
             .enable_ppa_accel = false,
             .require_double_buffer = false,
@@ -516,6 +527,39 @@ static void start_display_low_dma(void) {
 
     bsp_display_brightness_init();
     ESP_ERROR_CHECK(esp_lv_adapter_start());
+}
+
+static void side_button_task(void *arg) {
+    // Physical side BOOT button (GPIO 0, active-low) -> Hold to Speak Voice Search
+    gpio_config_t io_conf = {
+        .pin_bit_mask = (1ULL << GPIO_NUM_0),
+        .mode = GPIO_MODE_INPUT,
+        .pull_up_en = GPIO_PULLUP_ENABLE,
+        .pull_down_en = GPIO_PULLDOWN_DISABLE,
+        .intr_type = GPIO_INTR_DISABLE,
+    };
+    gpio_config(&io_conf);
+
+    bool pressed = false;
+    while (1) {
+        bool down = (gpio_get_level(GPIO_NUM_0) == 0);
+        if (down && !pressed) {
+            vTaskDelay(pdMS_TO_TICKS(40));
+            if (gpio_get_level(GPIO_NUM_0) == 0) {
+                pressed = true;
+                ESP_LOGI(TAG, "Side button HELD -> voice start");
+                post_cmd(CMD_VOICE_START, 0, 0);
+            }
+        } else if (!down && pressed) {
+            vTaskDelay(pdMS_TO_TICKS(40));
+            if (gpio_get_level(GPIO_NUM_0) != 0) {
+                pressed = false;
+                ESP_LOGI(TAG, "Side button RELEASED -> voice stop");
+                post_cmd(CMD_VOICE_STOP, 0, 0);
+            }
+        }
+        vTaskDelay(pdMS_TO_TICKS(25));
+    }
 }
 
 void app_main(void) {
@@ -566,4 +610,5 @@ void app_main(void) {
     ui_round_init(&cbs, font_buf, font_sz);
 
     xTaskCreatePinnedToCore(app_worker_task, "app_worker", 10240, NULL, 4, NULL, 0);
+    xTaskCreatePinnedToCore(side_button_task, "side_btn", 3072, NULL, 5, NULL, 0);
 }
