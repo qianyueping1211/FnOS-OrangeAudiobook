@@ -24,11 +24,16 @@ static TaskHandle_t s_rec_task = NULL;
 static uint8_t *s_pcm_buf = NULL;
 static volatile size_t s_pcm_len = 0;
 static volatile bool s_recording = false;
+static volatile int s_live_level = 0;
+static volatile int s_peak_l = 0;
+static volatile int s_peak_r = 0;
 
 static void rec_task(void *arg) {
+    // Waveshare ESP32-S3-Touch-AMOLED-1.75 uses ES7210 dual-mic ADC (stereo 2ch + channel_mask)
     esp_codec_dev_sample_info_t fs = {
         .bits_per_sample = 16,
-        .channel = 1,
+        .channel = 2,
+        .channel_mask = ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0) | ESP_CODEC_DEV_MAKE_CHANNEL_MASK(1),
         .sample_rate = VOICE_SAMPLE_RATE,
     };
     if (esp_codec_dev_open(s_mic, &fs) != ESP_OK) {
@@ -38,13 +43,36 @@ static void rec_task(void *arg) {
         vTaskDelete(NULL);
         return;
     }
-    esp_codec_dev_set_in_gain(s_mic, 30.0f);
+    esp_codec_dev_set_in_gain(s_mic, 36.0f);
 
     s_pcm_len = 0;
-    const size_t chunk = 1024;
-    while (s_recording && s_pcm_len + chunk <= VOICE_MAX_BYTES) {
-        if (esp_codec_dev_read(s_mic, s_pcm_buf + s_pcm_len, chunk) == ESP_OK) {
-            s_pcm_len += chunk;
+    s_live_level = 0;
+    s_peak_l = 0;
+    s_peak_r = 0;
+
+    int16_t stereo[512]; // 256 stereo frames (1024 bytes -> 512 bytes mono)
+    while (s_recording && s_pcm_len + 512 <= VOICE_MAX_BYTES) {
+        if (esp_codec_dev_read(s_mic, stereo, sizeof(stereo)) == ESP_OK) {
+            int16_t *dst = (int16_t *)(s_pcm_buf + s_pcm_len);
+            int32_t sum_l = 0, sum_r = 0;
+            for (int i = 0; i < 256; i++) {
+                int16_t l = stereo[i * 2];
+                int16_t r = stereo[i * 2 + 1];
+                int al = l < 0 ? -l : l;
+                int ar = r < 0 ? -r : r;
+                sum_l += al;
+                sum_r += ar;
+                if (al > s_peak_l) s_peak_l = al;
+                if (ar > s_peak_r) s_peak_r = ar;
+                // Pick stronger channel if one is dead, else average
+                int32_t m = (s_peak_l > s_peak_r * 4) ? l : ((s_peak_r > s_peak_l * 4) ? r : ((int32_t)l + r) / 2);
+                dst[i] = (int16_t)m;
+            }
+            s_pcm_len += 512;
+            int avg = (int)((sum_l > sum_r ? sum_l : sum_r) / 256);
+            int lvl = avg / 450;
+            if (lvl > 5) lvl = 5;
+            s_live_level = lvl;
         } else {
             vTaskDelay(pdMS_TO_TICKS(10));
         }
@@ -52,6 +80,7 @@ static void rec_task(void *arg) {
 
     esp_codec_dev_close(s_mic);
     s_recording = false;
+    s_live_level = 0;
     s_rec_task = NULL;
     vTaskDelete(NULL);
 }
@@ -110,7 +139,8 @@ esp_err_t voice_search_stop_and_recognize(voice_result_t *out) {
     }
 
     size_t bytes = s_pcm_len;
-    ESP_LOGI(TAG, "Recording stopped: %d bytes (%.2fs)", (int)bytes, (float)bytes / (VOICE_SAMPLE_RATE * 2));
+    ESP_LOGI(TAG, "Recording stopped: %d bytes (%.2fs) peakL=%d peakR=%d",
+             (int)bytes, (float)bytes / (VOICE_SAMPLE_RATE * 2), s_peak_l, s_peak_r);
     if (bytes < VOICE_SAMPLE_RATE / 2 || !APP_ASR_URL[0]) {
         return ESP_ERR_INVALID_SIZE;
     }
@@ -163,3 +193,5 @@ esp_err_t voice_search_stop_and_recognize(voice_result_t *out) {
 }
 
 bool voice_search_is_recording(void) { return s_recording; }
+int  voice_search_get_level(void)    { return s_live_level; }
+float voice_search_get_seconds(void) { return (float)s_pcm_len / (VOICE_SAMPLE_RATE * 2); }

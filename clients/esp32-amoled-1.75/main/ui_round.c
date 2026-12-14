@@ -918,11 +918,11 @@ static void add_book_card(lv_obj_t *list, const book_item_t *b, int idx, lv_even
     lv_label_set_text(ic, LV_SYMBOL_AUDIO);
     lv_obj_center(ic);
 
-    // Single-line scrolling title (no "点击收听" clutter, zero 2-line overlap)
+    // Single-line truncated title (strict 28px height: zero 2-line overlap, zero marquee CPU freeze!)
     bool has_sub = (b->last_chapter_title[0] != '\0');
     lv_obj_t *t = lv_label_create(card);
     lv_obj_set_size(t, is_cur ? 216 : 236, 28);
-    lv_label_set_long_mode(t, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_font(t, fmd(), 0);
     lv_obj_set_style_text_color(t, C_WHITE, 0);
     lv_label_set_text(t, b->title);

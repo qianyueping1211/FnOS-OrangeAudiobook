@@ -390,7 +390,7 @@ static void app_worker_task(void *arg) {
                     break;
 
                 case CMD_VOICE_START:
-                    ui_round_set_voice_banner("正在聆听，松开结束");
+                    ui_round_set_voice_banner("正在录音 0.0s");
                     if (s_state.output_mode == OUTPUT_LOCAL && s_state.is_playing) {
                         local_player_pause();
                     }
@@ -398,15 +398,19 @@ static void app_worker_task(void *arg) {
                     break;
 
                 case CMD_VOICE_STOP: {
-                    ui_round_set_voice_banner("正在识别...");
+                    ui_round_set_voice_banner("识别中...");
                     voice_result_t vr;
                     if (voice_search_stop_and_recognize(&vr) == ESP_OK) {
+                        char rec_msg[160];
+                        snprintf(rec_msg, sizeof(rec_msg), "识别: %.100s", vr.text[0] ? vr.text : vr.search);
+                        ui_round_set_voice_banner(rec_msg);
                         int n = orange_api_search_books(vr.search, s_search_books, MAX_BOOKS);
                         if (n == 0 && vr.author[0] && strcmp(vr.author, vr.search) != 0) {
                             n = orange_api_search_books(vr.author, s_search_books, MAX_BOOKS);
                         }
                         s_search_count = n;
                         ui_round_update_books(s_search_books, s_search_count, SHELF_ALL);
+                        vTaskDelay(pdMS_TO_TICKS(900));
                         ui_round_set_voice_banner(NULL);
                         if (n > 0) {
                             if (strcmp(vr.action, "play") == 0) {
@@ -421,6 +425,8 @@ static void app_worker_task(void *arg) {
                             ui_round_update_status(&s_state);
                         }
                     } else {
+                        ui_round_set_voice_banner("未听清，请重试");
+                        vTaskDelay(pdMS_TO_TICKS(900));
                         ui_round_set_voice_banner(NULL);
                         snprintf(s_state.status_text, sizeof(s_state.status_text), "未听清，请重试");
                         ui_round_update_status(&s_state);
@@ -435,6 +441,15 @@ static void app_worker_task(void *arg) {
         }
 
         int64_t now_ms = esp_timer_get_time() / 1000;
+
+        // Live recording timer + mic level indicator while side button is held
+        if (voice_search_is_recording()) {
+            int lvl = voice_search_get_level();
+            static const char *BARS[6] = { "-----", "=----", "==---", "===--", "====-", "=====" };
+            char vmsg[64];
+            snprintf(vmsg, sizeof(vmsg), "录音 %.1fs  [%s]", voice_search_get_seconds(), BARS[lvl < 0 ? 0 : (lvl > 5 ? 5 : lvl)]);
+            ui_round_set_voice_banner(vmsg);
+        }
 
         // Sleep timer check
         if (s_state.sleep_minutes > 0 && s_state.sleep_deadline_ms > 0 && now_ms >= s_state.sleep_deadline_ms) {

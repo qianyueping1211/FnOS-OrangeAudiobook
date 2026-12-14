@@ -19,3 +19,5 @@ esp_err_t voice_search_start(void);
 esp_err_t voice_search_stop_and_recognize(voice_result_t *out);
 
 bool voice_search_is_recording(void);
+int  voice_search_get_level(void);   // 0..5 live mic energy bars
+float voice_search_get_seconds(void);
