@@ -199,3 +199,20 @@ void local_player_set_volume(int vol_0_100) {
 
 bool local_player_is_playing(void) { return s_playing && !s_paused; }
 int  local_player_get_position_sec(void) { return s_pos_sec; }
+
+void local_player_mic_clock_acquire(bool enable) {
+    if (!s_spk) return;
+    if (enable) {
+        esp_codec_dev_close(s_spk);
+        esp_codec_dev_set_out_mute(s_spk, true);
+        esp_codec_dev_sample_info_t fs = {
+            .sample_rate = 16000,
+            .channel = 2,
+            .bits_per_sample = 16,
+        };
+        esp_codec_dev_open(s_spk, &fs);
+    } else {
+        esp_codec_dev_close(s_spk);
+        esp_codec_dev_set_out_mute(s_spk, false);
+    }
+}

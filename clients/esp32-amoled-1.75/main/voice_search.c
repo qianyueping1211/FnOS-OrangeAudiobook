@@ -1,4 +1,5 @@
 #include "voice_search.h"
+#include "local_player.h"
 #include "secrets.h"
 
 #include <stdio.h>
@@ -29,15 +30,20 @@ static volatile int s_peak_l = 0;
 static volatile int s_peak_r = 0;
 
 static void rec_task(void *arg) {
-    // Waveshare ESP32-S3-Touch-AMOLED-1.75 uses ES7210 dual-mic ADC (stereo 2ch + channel_mask)
+    // Waveshare ESP32-S3-Touch-AMOLED-1.75: I2S1 TX (ES8311) is master clock, RX (ES7210) is slave!
+    // Must open TX at 16kHz 2ch (muted) alongside ES7210, matching Waveshare 05_Spec_Analyzer.
+    local_player_mic_clock_acquire(true);
+
     esp_codec_dev_sample_info_t fs = {
         .bits_per_sample = 16,
         .channel = 2,
-        .channel_mask = ESP_CODEC_DEV_MAKE_CHANNEL_MASK(0) | ESP_CODEC_DEV_MAKE_CHANNEL_MASK(1),
         .sample_rate = VOICE_SAMPLE_RATE,
     };
+    esp_codec_dev_close(s_mic);
+    esp_codec_dev_set_in_gain(s_mic, 36.0f);
     if (esp_codec_dev_open(s_mic, &fs) != ESP_OK) {
         ESP_LOGE(TAG, "Mic open failed");
+        local_player_mic_clock_acquire(false);
         s_recording = false;
         s_rec_task = NULL;
         vTaskDelete(NULL);
@@ -79,6 +85,7 @@ static void rec_task(void *arg) {
     }
 
     esp_codec_dev_close(s_mic);
+    local_player_mic_clock_acquire(false);
     s_recording = false;
     s_live_level = 0;
     s_rec_task = NULL;

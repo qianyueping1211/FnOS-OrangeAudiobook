@@ -13,3 +13,4 @@ void local_player_stop(void);
 void local_player_set_volume(int vol_0_100);
 bool local_player_is_playing(void);
 int  local_player_get_position_sec(void);
+void local_player_mic_clock_acquire(bool enable);
