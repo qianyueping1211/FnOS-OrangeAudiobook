@@ -143,6 +143,17 @@ static void on_chapter_click(lv_event_t *e) {
 
 static void on_tab_click(lv_event_t *e) {
     s_active_tab = (shelf_tab_t)(intptr_t)lv_event_get_user_data(e);
+    for (int i = 0; i < 3; i++) {
+        bool act = (i == (int)s_active_tab);
+        lv_obj_set_style_bg_color(s_tab_btns[i], act ? C_ORANGE : C_CARD, 0);
+        lv_obj_t *l = lv_obj_get_child(s_tab_btns[i], 0);
+        if (l) lv_obj_set_style_text_color(l, act ? C_BG : C_TEXT2, 0);
+    }
+    lv_obj_clean(s_shelf_list);
+    lv_obj_t *ld = lv_label_create(s_shelf_list);
+    lv_obj_set_style_text_font(ld, fmd(), 0);
+    lv_obj_set_style_text_color(ld, C_TEXT2, 0);
+    lv_label_set_text(ld, "加载中...");
     if (s_cbs.on_switch_shelf_tab) s_cbs.on_switch_shelf_tab(s_active_tab);
 }
 
@@ -167,8 +178,19 @@ static void on_pl_back_click(lv_event_t *e) {
     if (s_cbs.on_back_playlists) s_cbs.on_back_playlists();
 }
 
+static void apply_cc_out_visual(bool is_dlna) {
+    if (!s_cc_out) return;
+    lv_obj_set_style_bg_color(s_cc_out, is_dlna ? C_ORANGE : C_CARD, 0);
+    lv_obj_set_style_text_color(s_cc_out_ico, is_dlna ? C_BG : C_WHITE, 0);
+    lv_obj_set_style_text_color(s_cc_out_tit, is_dlna ? C_BG : C_WHITE, 0);
+    lv_obj_set_style_text_color(s_cc_out_sub, is_dlna ? C_ORANGE_SUB : C_TEXT2, 0);
+    lv_label_set_text(s_cc_out_tit, is_dlna ? "小爱音箱" : "本机喇叭");
+    lv_label_set_text(s_cc_out_sub, is_dlna ? "DLNA 投屏中" : "板载扬声器");
+}
+
 static void on_cc_out_toggle(lv_event_t *e) {
     s_cur_out = (s_cur_out == OUTPUT_DLNA) ? OUTPUT_LOCAL : OUTPUT_DLNA;
+    apply_cc_out_visual(s_cur_out == OUTPUT_DLNA);
     if (s_cbs.on_toggle_output) s_cbs.on_toggle_output(s_cur_out);
 }
 
@@ -460,6 +482,8 @@ static lv_obj_t *mk_bar_tile(lv_obj_t *parent, int x, int y, const char *sym, co
     lv_obj_set_size(bar, 100, 8);
     lv_bar_set_range(bar, 0, 100);
     lv_bar_set_value(bar, 65, LV_ANIM_OFF);
+    lv_obj_remove_flag(bar, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(bar, LV_OBJ_FLAG_EVENT_BUBBLE);
     lv_obj_set_style_bg_color(bar, C_CARD2, LV_PART_MAIN);
     lv_obj_set_style_bg_opa(bar, LV_OPA_COVER, LV_PART_MAIN);
     lv_obj_set_style_radius(bar, 4, LV_PART_MAIN);
@@ -510,6 +534,7 @@ static void build_tile_settings(lv_obj_t *parent) {
     s_cc_out = lv_button_create(parent);
     style_flat_btn(s_cc_out, C_ORANGE, 156, 118, 30);
     lv_obj_align(s_cc_out, LV_ALIGN_TOP_MID, -85, 94);
+    lv_obj_set_ext_click_area(s_cc_out, 8);
     lv_obj_add_event_cb(s_cc_out, on_cc_out_toggle, LV_EVENT_CLICKED, NULL);
 
     s_cc_out_ico = lv_label_create(s_cc_out);
@@ -517,18 +542,24 @@ static void build_tile_settings(lv_obj_t *parent) {
     lv_obj_set_style_text_color(s_cc_out_ico, C_BG, 0);
     lv_label_set_text(s_cc_out_ico, LV_SYMBOL_VOLUME_MAX);
     lv_obj_align(s_cc_out_ico, LV_ALIGN_TOP_MID, 0, 16);
+    lv_obj_remove_flag(s_cc_out_ico, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(s_cc_out_ico, LV_OBJ_FLAG_EVENT_BUBBLE);
 
     s_cc_out_tit = lv_label_create(s_cc_out);
     lv_obj_set_style_text_font(s_cc_out_tit, fsm(), 0);
     lv_obj_set_style_text_color(s_cc_out_tit, C_BG, 0);
     lv_label_set_text(s_cc_out_tit, "小爱音箱");
     lv_obj_align(s_cc_out_tit, LV_ALIGN_TOP_MID, 0, 52);
+    lv_obj_remove_flag(s_cc_out_tit, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(s_cc_out_tit, LV_OBJ_FLAG_EVENT_BUBBLE);
 
     s_cc_out_sub = lv_label_create(s_cc_out);
     lv_obj_set_style_text_font(s_cc_out_sub, fxs(), 0);
     lv_obj_set_style_text_color(s_cc_out_sub, C_ORANGE_SUB, 0);
     lv_label_set_text(s_cc_out_sub, "DLNA 投屏中");
     lv_obj_align(s_cc_out_sub, LV_ALIGN_BOTTOM_MID, 0, -18);
+    lv_obj_remove_flag(s_cc_out_sub, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(s_cc_out_sub, LV_OBJ_FLAG_EVENT_BUBBLE);
 
     // Tile 2 (Top-Right, x=+85, y=94): Sleep Timer
     s_cc_slp = lv_button_create(parent);
@@ -824,13 +855,7 @@ void ui_round_update_status(const app_status_t *st) {
     }
     lv_label_set_text(s_cc_wifi_lbl, wbuf);
 
-    bool is_dlna = (st->output_mode == OUTPUT_DLNA);
-    lv_obj_set_style_bg_color(s_cc_out, is_dlna ? C_ORANGE : C_CARD, 0);
-    lv_obj_set_style_text_color(s_cc_out_ico, is_dlna ? C_BG : C_WHITE, 0);
-    lv_obj_set_style_text_color(s_cc_out_tit, is_dlna ? C_BG : C_WHITE, 0);
-    lv_obj_set_style_text_color(s_cc_out_sub, is_dlna ? C_ORANGE_SUB : C_TEXT2, 0);
-    lv_label_set_text(s_cc_out_tit, is_dlna ? "小爱音箱" : "本机喇叭");
-    lv_label_set_text(s_cc_out_sub, is_dlna ? "DLNA 投屏中" : "板载扬声器");
+    apply_cc_out_visual(st->output_mode == OUTPUT_DLNA);
 
     if (st->sleep_minutes == 0) {
         lv_label_set_text(s_cc_slp_sub, "已关闭");

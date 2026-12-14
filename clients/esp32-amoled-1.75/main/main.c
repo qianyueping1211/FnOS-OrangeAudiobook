@@ -154,18 +154,11 @@ static void load_book_and_optionally_play(const book_item_t *book, bool auto_pla
     if (!book) return;
     s_state.current_book = *book;
     s_state.has_current_book = true;
-    snprintf(s_state.status_text, sizeof(s_state.status_text), "加载章节...");
+    s_state.pos_sec = book->last_position;
+    s_state.dur_sec = book->last_duration;
+    snprintf(s_state.status_text, sizeof(s_state.status_text), "%s",
+             book->last_chapter_title[0] ? book->last_chapter_title : "加载章节...");
     ui_round_update_status(&s_state);
-
-    // Fetch cover image
-    uint8_t *cov = NULL;
-    size_t cov_len = 0;
-    if (orange_api_fetch_cover(book, &cov, &cov_len) == ESP_OK && cov) {
-        ui_round_set_cover_image(cov, cov_len);
-        free(cov);
-    } else {
-        ui_round_set_cover_image(NULL, 0);
-    }
 
     s_chapter_count = orange_api_get_chapters(book->id, s_chapters, MAX_CHAPTERS);
     int target_idx = 0;

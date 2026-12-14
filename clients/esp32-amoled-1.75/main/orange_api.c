@@ -28,7 +28,7 @@ static esp_err_t http_event_cb(esp_http_client_event_t *evt) {
         if (hb->len + evt->data_len + 1 > hb->cap) {
             size_t new_cap = (hb->cap == 0) ? 16384 : hb->cap * 2;
             while (new_cap < hb->len + evt->data_len + 1) new_cap *= 2;
-            if (new_cap > 512 * 1024) return ESP_ERR_NO_MEM;
+            if (new_cap > 1024 * 1024) return ESP_ERR_NO_MEM;
             char *nb = heap_caps_realloc(hb->buf, new_cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
             if (!nb) return ESP_ERR_NO_MEM;
             hb->buf = nb;
@@ -219,7 +219,8 @@ int orange_api_get_books(book_item_t *out, int max_count) {
     http_buf_t resp;
     int status = 0;
     char path[128];
-    snprintf(path, sizeof(path), "/api/books?page=1&page_size=%d", max_count);
+    int limit = max_count > 24 ? 24 : max_count;
+    snprintf(path, sizeof(path), "/api/books/page?page=1&page_size=%d&sort=created", limit);
     if (do_request(path, HTTP_METHOD_GET, NULL, true, &resp, &status) != ESP_OK || !resp.buf) {
         free(resp.buf);
         return 0;
@@ -235,7 +236,8 @@ int orange_api_search_books(const char *query, book_item_t *out, int max_count) 
     char enc[256];
     url_encode(query, enc, sizeof(enc));
     char path[384];
-    snprintf(path, sizeof(path), "/api/books?search=%s&page=1&page_size=%d", enc, max_count);
+    int limit = max_count > 24 ? 24 : max_count;
+    snprintf(path, sizeof(path), "/api/books/page?search=%s&page=1&page_size=%d", enc, limit);
     http_buf_t resp;
     int status = 0;
     if (do_request(path, HTTP_METHOD_GET, NULL, true, &resp, &status) != ESP_OK || !resp.buf) {
