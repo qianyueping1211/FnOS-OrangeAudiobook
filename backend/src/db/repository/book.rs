@@ -191,11 +191,7 @@ impl BookRepository {
 
     /// Remove stored chapters for a source book that are no longer returned
     /// by the latest sync (for example, chapters filtered out as VIP/paid).
-    pub async fn prune_source_chapters(
-        &self,
-        book_id: &str,
-        keep_ids: &[String],
-    ) -> Result<usize> {
+    pub async fn prune_source_chapters(&self, book_id: &str, keep_ids: &[String]) -> Result<usize> {
         let book_id = book_id.to_owned();
         let keep: std::collections::HashSet<String> = keep_ids.iter().cloned().collect();
         self.db
