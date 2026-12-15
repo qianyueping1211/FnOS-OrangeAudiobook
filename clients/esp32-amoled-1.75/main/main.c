@@ -691,12 +691,23 @@ static void side_button_task(void *arg) {
             uint8_t clr[2] = { 0x49, 0xFF }; // INTSTS2: clear pending
             i2c_master_transmit(axp, en, 2, 50);
             i2c_master_transmit(axp, clr, 2, 50);
-            // Ensure AXP2101 fuel gauge (0x18 bit3) is enabled for SOC readout (0xA4)
+            // Ensure AXP2101 charger (bit1=0x02) & fuel gauge (bit3=0x08) are enabled
             uint8_t r18 = 0x18, v18 = 0;
-            if (i2c_master_transmit_receive(axp, &r18, 1, &v18, 1, 50) == ESP_OK && !(v18 & 0x08)) {
-                uint8_t w18[2] = { 0x18, (uint8_t)(v18 | 0x08) };
+            if (i2c_master_transmit_receive(axp, &r18, 1, &v18, 1, 50) == ESP_OK && ((v18 & 0x0A) != 0x0A)) {
+                uint8_t w18[2] = { 0x18, (uint8_t)(v18 | 0x0A) };
                 i2c_master_transmit(axp, w18, 2, 50);
             }
+            // Ensure VBAT ADC channel (0x30 bit0) is enabled so fuel gauge updates continuously
+            uint8_t r30 = 0x30, v30 = 0;
+            if (i2c_master_transmit_receive(axp, &r30, 1, &v30, 1, 50) == ESP_OK && !(v30 & 0x01)) {
+                uint8_t w30[2] = { 0x30, (uint8_t)(v30 | 0x01) };
+                i2c_master_transmit(axp, w30, 2, 50);
+            }
+            // Raise constant-current charge current (0x62) from 100mA default to 300mA (0x09) & 4.2V (0x64=0x03)
+            uint8_t w62[2] = { 0x62, 0x09 }; // 300mA safe fast charge for 1.75C LiPo
+            uint8_t w64[2] = { 0x64, 0x03 }; // 4.2V termination voltage
+            i2c_master_transmit(axp, w62, 2, 50);
+            i2c_master_transmit(axp, w64, 2, 50);
         }
     }
 
@@ -753,24 +764,29 @@ static void side_button_task(void *arg) {
             }
         }
 
-        // Poll AXP2101 battery SOC (0xA4) & charging status (0x00/0x01) every ~5s
+        // Poll AXP2101 battery SOC (0xA4), VBAT (0x34/0x35) & charging status (0x00/0x01) every ~5s
         if (axp && (++bat_tick >= 200)) {
             bat_tick = 0;
-            uint8_t r0 = 0x00, r1 = 0x01, ra4 = 0xA4;
-            uint8_t st1 = 0, st2 = 0, soc = 0;
+            uint8_t r0 = 0x00, r1 = 0x01, ra4 = 0xA4, r34 = 0x34;
+            uint8_t st1 = 0, st2 = 0, soc = 0, vbuf[2] = {0};
             if (i2c_master_transmit_receive(axp, &r0, 1, &st1, 1, 50) == ESP_OK &&
                 i2c_master_transmit_receive(axp, &r1, 1, &st2, 1, 50) == ESP_OK &&
                 i2c_master_transmit_receive(axp, &ra4, 1, &soc, 1, 50) == ESP_OK) {
+                int vbat_mv = 0;
+                if (i2c_master_transmit_receive(axp, &r34, 1, vbuf, 2, 50) == ESP_OK) {
+                    vbat_mv = ((int)(vbuf[0] & 0x3F) << 8) | vbuf[1];
+                }
                 bool vbus_good = (st1 & 0x20) != 0;
                 bool bat_present = (st1 & 0x08) != 0;
                 bool charging = vbus_good && (((st2 & 0x60) == 0x20) || ((st2 & 0x07) <= 3));
                 int pct = (bat_present && soc <= 100) ? (int)soc : -1;
                 if (pct != last_bat_pct || charging != last_bat_chg) {
-                    last_bat_pct = pct;
-                    last_bat_chg = charging;
-                    ESP_LOGI(TAG, "AXP2101 battery: %d%% charging=%d (st1=0x%02x st2=0x%02x)",
-                             pct, (int)charging, st1, st2);
-                    ui_round_update_battery(pct, charging);
+                    if (ui_round_update_battery(pct, charging)) {
+                        last_bat_pct = pct;
+                        last_bat_chg = charging;
+                        ESP_LOGI(TAG, "AXP2101 battery: %d%% (%dmV) charging=%d (st1=0x%02x st2=0x%02x)",
+                                 pct, vbat_mv, (int)charging, st1, st2);
+                    }
                 }
             }
         }

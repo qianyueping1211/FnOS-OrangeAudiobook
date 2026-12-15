@@ -33,6 +33,7 @@ static lv_font_t *s_font_xs = NULL; // 17px (crisp Chinese strokes on 326 PPI AM
 static lv_font_t *s_font_sm = NULL; // 18px
 static lv_font_t *s_font_md = NULL; // 22px
 static lv_font_t *s_font_lg = NULL; // 32px
+static lv_font_t *s_font_xl = NULL; // 72px (Nightstand charging digits)
 static bool (*s_orig_get_glyph_dsc)(const lv_font_t *, lv_font_glyph_dsc_t *, uint32_t, uint32_t) = NULL;
 
 // Guard against LVGL 9.4 lv_tiny_ttf kerning-cache adv_w corruption that merges adjacent CJK glyphs
@@ -106,13 +107,17 @@ static lv_obj_t *s_cc_vol_bar  = NULL;
 static lv_obj_t *s_cc_brt_tit  = NULL;
 static lv_obj_t *s_cc_brt_bar  = NULL;
 
-// Overlays: Chapter Picker + Side-Button Voice Listening
+// Overlays: Chapter Picker + Side-Button Voice Listening + Charging Lock Screen
 static lv_obj_t *s_chap_ovl    = NULL;
 static lv_obj_t *s_chap_title  = NULL;
 static lv_obj_t *s_chap_list   = NULL;
 static lv_obj_t *s_voice_ovl   = NULL;
 static lv_obj_t *s_lbl_voice   = NULL;
 static lv_obj_t *s_voice_bars[5] = {NULL};
+static lv_obj_t *s_chg_ovl     = NULL;
+static lv_obj_t *s_chg_arc     = NULL;
+static lv_obj_t *s_chg_pct     = NULL;
+static lv_obj_t *s_chg_sub     = NULL;
 
 static int s_cur_vol = 60;
 static int s_cur_bright = 80;
@@ -120,6 +125,8 @@ static int s_cur_sleep = 0;
 static output_mode_t s_cur_out = OUTPUT_DLNA;
 static int s_active_col = 0;
 static bool s_screen_dimmed = false;
+static int s_bat_pct = -1;
+static bool s_bat_charging = false;
 
 static void set_list_titles_scroll(lv_obj_t *list, bool enable) {
     if (!list) return;
@@ -146,10 +153,55 @@ static void sync_tile_marquee(int col) {
     set_list_titles_scroll(s_pl_list, col == 2 && s_pl_in_detail);
 }
 
+static void refresh_chg_overlay_visuals(void) {
+    if (!s_chg_ovl) return;
+    int pct = (s_bat_pct < 0) ? 0 : (s_bat_pct > 100 ? 100 : s_bat_pct);
+    if (s_chg_arc) lv_arc_set_value(s_chg_arc, pct);
+    if (s_chg_pct) {
+        char buf[16];
+        if (s_bat_pct < 0) snprintf(buf, sizeof(buf), "--%%");
+        else snprintf(buf, sizeof(buf), "%d%%", pct);
+        lv_label_set_text(s_chg_pct, buf);
+    }
+    if (s_chg_sub) {
+        lv_label_set_text(s_chg_sub, (s_bat_pct >= 100) ? "已充满" : "正在充电");
+    }
+}
+
+static void on_chg_ovl_wake(lv_event_t *e) {
+    (void)e;
+    if (s_chg_ovl) lv_obj_add_flag(s_chg_ovl, LV_OBJ_FLAG_HIDDEN);
+    if (s_screen_dimmed) {
+        s_screen_dimmed = false;
+        bsp_display_brightness_set(s_cur_bright);
+    }
+    lv_display_trigger_activity(NULL);
+}
+
 static void amoled_idle_timer_cb(lv_timer_t *t) {
     (void)t;
     uint32_t idle_ms = lv_display_get_inactive_time(NULL);
     bool voice_open = (s_voice_ovl && !lv_obj_has_flag(s_voice_ovl, LV_OBJ_FLAG_HIDDEN));
+    bool chg_idle = s_bat_charging && !s_ui_playing && !voice_open;
+
+    // Charging + not playing + idle >= 15s -> Apple Watch Nightstand Charging Lock Screen
+    if (chg_idle && idle_ms >= 15000) {
+        if (s_chg_ovl && lv_obj_has_flag(s_chg_ovl, LV_OBJ_FLAG_HIDDEN)) {
+            refresh_chg_overlay_visuals();
+            lv_obj_remove_flag(s_chg_ovl, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_move_foreground(s_chg_ovl);
+        }
+        if (!s_screen_dimmed) {
+            s_screen_dimmed = true;
+            bsp_display_brightness_set(20);
+        }
+        return;
+    }
+
+    if (s_chg_ovl && !lv_obj_has_flag(s_chg_ovl, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_add_flag(s_chg_ovl, LV_OBJ_FLAG_HIDDEN);
+    }
+
     if (voice_open || idle_ms < 30000) {
         if (s_screen_dimmed) {
             s_screen_dimmed = false;
@@ -891,6 +943,65 @@ static void build_voice_overlay(lv_obj_t *parent) {
     lv_obj_center(bl);
 }
 
+static void build_charging_overlay(lv_obj_t *parent) {
+    s_chg_ovl = lv_obj_create(parent);
+    lv_obj_set_size(s_chg_ovl, 466, 466);
+    lv_obj_center(s_chg_ovl);
+    lv_obj_set_style_bg_color(s_chg_ovl, C_BG, 0);
+    lv_obj_set_style_bg_opa(s_chg_ovl, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_chg_ovl, 0, 0);
+    lv_obj_set_style_pad_all(s_chg_ovl, 0, 0);
+    lv_obj_remove_flag(s_chg_ovl, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_chg_ovl, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_chg_ovl, on_chg_ovl_wake, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_flag(s_chg_ovl, LV_OBJ_FLAG_HIDDEN);
+
+    // Outer Apple Watch Nightstand green charging ring
+    s_chg_arc = lv_arc_create(s_chg_ovl);
+    lv_obj_set_size(s_chg_arc, 444, 444);
+    lv_obj_center(s_chg_arc);
+    lv_arc_set_range(s_chg_arc, 0, 100);
+    lv_arc_set_value(s_chg_arc, 0);
+    lv_arc_set_bg_angles(s_chg_arc, 0, 360);
+    lv_arc_set_rotation(s_chg_arc, 270);
+    lv_obj_remove_style(s_chg_arc, NULL, LV_PART_KNOB);
+    lv_obj_remove_flag(s_chg_arc, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_set_style_arc_width(s_chg_arc, 10, LV_PART_MAIN);
+    lv_obj_set_style_arc_color(s_chg_arc, C_TRACK, LV_PART_MAIN);
+    lv_obj_set_style_arc_width(s_chg_arc, 10, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_color(s_chg_arc, C_GREEN, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_rounded(s_chg_arc, true, LV_PART_INDICATOR);
+
+    lv_obj_t *ico = lv_label_create(s_chg_ovl);
+    lv_obj_set_style_text_font(ico, &lv_font_montserrat_28, 0);
+    lv_obj_set_style_text_color(ico, C_GREEN, 0);
+    lv_label_set_text(ico, LV_SYMBOL_CHARGE);
+    lv_obj_align(ico, LV_ALIGN_CENTER, 0, -82);
+    lv_obj_remove_flag(ico, LV_OBJ_FLAG_CLICKABLE);
+
+    s_chg_pct = lv_label_create(s_chg_ovl);
+    lv_obj_set_style_text_font(s_chg_pct, s_font_xl ? s_font_xl : flg(), 0);
+    lv_obj_set_style_text_color(s_chg_pct, C_GREEN, 0);
+    lv_obj_set_style_text_letter_space(s_chg_pct, 1, 0);
+    lv_label_set_text(s_chg_pct, "--%");
+    lv_obj_align(s_chg_pct, LV_ALIGN_CENTER, 0, -6);
+    lv_obj_remove_flag(s_chg_pct, LV_OBJ_FLAG_CLICKABLE);
+
+    s_chg_sub = lv_label_create(s_chg_ovl);
+    lv_obj_set_style_text_font(s_chg_sub, fsm(), 0);
+    lv_obj_set_style_text_color(s_chg_sub, C_TEXT2, 0);
+    lv_label_set_text(s_chg_sub, "正在充电");
+    lv_obj_align(s_chg_sub, LV_ALIGN_CENTER, 0, 68);
+    lv_obj_remove_flag(s_chg_sub, LV_OBJ_FLAG_CLICKABLE);
+
+    lv_obj_t *hint = lv_label_create(s_chg_ovl);
+    lv_obj_set_style_text_font(hint, fxs(), 0);
+    lv_obj_set_style_text_color(hint, C_TEXT3, 0);
+    lv_label_set_text(hint, "轻触屏幕唤醒");
+    lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -48);
+    lv_obj_remove_flag(hint, LV_OBJ_FLAG_CLICKABLE);
+}
+
 // ── Public API ──────────────────────────────────────────────────────────
 
 void ui_round_init(const ui_callbacks_t *cbs, const uint8_t *font_data, size_t font_size) {
@@ -904,7 +1015,8 @@ void ui_round_init(const ui_callbacks_t *cbs, const uint8_t *font_data, size_t f
         s_font_xs = s_font_sm;
         s_font_md = create_cjk_font(font_data, font_size, 21, 512);
         s_font_lg = create_cjk_font(font_data, font_size, 28, 256);
-        ESP_LOGI(TAG, "Apple Watch Sans-Serif fonts ready (%d bytes, 3 sizes)", (int)font_size);
+        s_font_xl = lv_tiny_ttf_create_data_ex(font_data, font_size, 72, LV_FONT_KERNING_NONE, 32);
+        ESP_LOGI(TAG, "Apple Watch Sans-Serif fonts ready (%d bytes, 4 sizes)", (int)font_size);
     }
 
     s_root = lv_obj_create(NULL);
@@ -952,6 +1064,7 @@ void ui_round_init(const ui_callbacks_t *cbs, const uint8_t *font_data, size_t f
 
     build_chapter_overlay(s_root);
     build_voice_overlay(s_root);
+    build_charging_overlay(s_root);
 
     lv_screen_load(s_root);
     lv_timer_create(amoled_idle_timer_cb, 1000, NULL);
@@ -1049,9 +1162,11 @@ void ui_round_update_status(const app_status_t *st) {
     bsp_display_unlock();
 }
 
-void ui_round_update_battery(int pct, bool charging) {
-    if (!s_cc_bat_ico || !s_cc_bat_lbl) return;
-    if (!bsp_display_lock(50)) return;
+bool ui_round_update_battery(int pct, bool charging) {
+    if (!s_cc_bat_ico || !s_cc_bat_lbl) return false;
+    if (!bsp_display_lock(300)) return false;
+    s_bat_pct = pct;
+    s_bat_charging = charging;
     if (pct < 0) {
         lv_label_set_text(s_cc_bat_ico, LV_SYMBOL_BATTERY_EMPTY);
         lv_obj_set_style_text_color(s_cc_bat_ico, C_TEXT2, 0);
@@ -1080,7 +1195,16 @@ void ui_round_update_battery(int pct, bool charging) {
         lv_label_set_text(s_cc_bat_lbl, buf);
         lv_obj_set_style_text_color(s_cc_bat_lbl, (pct < 15 && !charging) ? col : C_TEXT2, 0);
     }
+    refresh_chg_overlay_visuals();
+    if (!charging && s_chg_ovl && !lv_obj_has_flag(s_chg_ovl, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_add_flag(s_chg_ovl, LV_OBJ_FLAG_HIDDEN);
+        if (s_screen_dimmed) {
+            s_screen_dimmed = false;
+            bsp_display_brightness_set(s_cur_bright);
+        }
+    }
     bsp_display_unlock();
+    return true;
 }
 
 void ui_round_set_cover_image(const uint8_t *img_data, size_t img_len) {
@@ -1373,6 +1497,9 @@ void ui_round_set_voice_level(int level_0_100) {
 void ui_round_notify_activity(void) {
     bsp_display_lock(-1);
     lv_display_trigger_activity(NULL);
+    if (s_chg_ovl && !lv_obj_has_flag(s_chg_ovl, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_add_flag(s_chg_ovl, LV_OBJ_FLAG_HIDDEN);
+    }
     if (s_screen_dimmed) {
         s_screen_dimmed = false;
         bsp_display_brightness_set(s_cur_bright);
