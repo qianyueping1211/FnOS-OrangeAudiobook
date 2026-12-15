@@ -7,6 +7,7 @@
 #include <math.h>
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "freertos/idf_additions.h"
 #include "esp_http_client.h"
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
@@ -390,7 +391,14 @@ esp_err_t local_player_play(const char *url) {
     s_play_url[sizeof(s_play_url) - 1] = '\0';
     s_stop_req = false;
     s_paused = false;
-    BaseType_t ok = xTaskCreatePinnedToCore(player_task, "audio_play", 28672, NULL, 3, &s_task, 1);
+    // Allocate 28KB decoder task stack in 8MB PSRAM (0 bytes of internal DMA SRAM!)
+    BaseType_t ok = xTaskCreatePinnedToCoreWithCaps(
+        player_task, "audio_play", 28672, NULL, 3, &s_task, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (ok != pdPASS) {
+        ESP_LOGE(TAG, "xTaskCreate audio_play failed (free_int=%u free_psram=%u)",
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                 (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+    }
     return (ok == pdPASS) ? ESP_OK : ESP_FAIL;
 }
 
