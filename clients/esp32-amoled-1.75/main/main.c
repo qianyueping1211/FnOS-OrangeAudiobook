@@ -691,6 +691,12 @@ static void side_button_task(void *arg) {
             uint8_t clr[2] = { 0x49, 0xFF }; // INTSTS2: clear pending
             i2c_master_transmit(axp, en, 2, 50);
             i2c_master_transmit(axp, clr, 2, 50);
+            // Ensure AXP2101 fuel gauge (0x18 bit3) is enabled for SOC readout (0xA4)
+            uint8_t r18 = 0x18, v18 = 0;
+            if (i2c_master_transmit_receive(axp, &r18, 1, &v18, 1, 50) == ESP_OK && !(v18 & 0x08)) {
+                uint8_t w18[2] = { 0x18, (uint8_t)(v18 | 0x08) };
+                i2c_master_transmit(axp, w18, 2, 50);
+            }
         }
     }
 
@@ -698,6 +704,9 @@ static void side_button_task(void *arg) {
     bool voice_active = false;
     int64_t press_ms = 0;
     int pwr_tick = 0;
+    int bat_tick = 200; // trigger immediate first battery read
+    int last_bat_pct = -2;
+    bool last_bat_chg = false;
     while (1) {
         bool down = (gpio_get_level(GPIO_NUM_0) == 0);
         int64_t now = esp_timer_get_time() / 1000;
@@ -741,6 +750,28 @@ static void side_button_task(void *arg) {
                 ui_round_notify_activity();
                 ESP_LOGI(TAG, "PWR button SHORT CLICK -> go back");
                 post_cmd_urgent(CMD_GO_BACK, 0, 0);
+            }
+        }
+
+        // Poll AXP2101 battery SOC (0xA4) & charging status (0x00/0x01) every ~5s
+        if (axp && (++bat_tick >= 200)) {
+            bat_tick = 0;
+            uint8_t r0 = 0x00, r1 = 0x01, ra4 = 0xA4;
+            uint8_t st1 = 0, st2 = 0, soc = 0;
+            if (i2c_master_transmit_receive(axp, &r0, 1, &st1, 1, 50) == ESP_OK &&
+                i2c_master_transmit_receive(axp, &r1, 1, &st2, 1, 50) == ESP_OK &&
+                i2c_master_transmit_receive(axp, &ra4, 1, &soc, 1, 50) == ESP_OK) {
+                bool vbus_good = (st1 & 0x20) != 0;
+                bool bat_present = (st1 & 0x08) != 0;
+                bool charging = vbus_good && (((st2 & 0x60) == 0x20) || ((st2 & 0x07) <= 3));
+                int pct = (bat_present && soc <= 100) ? (int)soc : -1;
+                if (pct != last_bat_pct || charging != last_bat_chg) {
+                    last_bat_pct = pct;
+                    last_bat_chg = charging;
+                    ESP_LOGI(TAG, "AXP2101 battery: %d%% charging=%d (st1=0x%02x st2=0x%02x)",
+                             pct, (int)charging, st1, st2);
+                    ui_round_update_battery(pct, charging);
+                }
             }
         }
         vTaskDelay(pdMS_TO_TICKS(25));

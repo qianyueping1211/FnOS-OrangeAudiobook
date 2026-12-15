@@ -93,6 +93,8 @@ static bool      s_pl_in_detail = false;
 // Tile 3: Apple Watch 2x2 Control Center
 static lv_obj_t *s_cc_wifi_dot = NULL;
 static lv_obj_t *s_cc_wifi_lbl = NULL;
+static lv_obj_t *s_cc_bat_ico  = NULL;
+static lv_obj_t *s_cc_bat_lbl  = NULL;
 static lv_obj_t *s_cc_out      = NULL;
 static lv_obj_t *s_cc_out_ico  = NULL;
 static lv_obj_t *s_cc_out_tit  = NULL;
@@ -652,6 +654,22 @@ static void build_tile_settings(lv_obj_t *parent) {
     lv_obj_set_style_text_color(s_cc_wifi_lbl, C_TEXT2, 0);
     lv_label_set_text(s_cc_wifi_lbl, "Wi-Fi 连接中...");
 
+    // Subtle separator + Battery indicator (AXP2101)
+    lv_obj_t *bsep = lv_obj_create(wrow);
+    lv_obj_set_size(bsep, 6, 1);
+    lv_obj_set_style_bg_opa(bsep, LV_OPA_TRANSP, 0);
+    lv_obj_set_style_border_width(bsep, 0, 0);
+
+    s_cc_bat_ico = lv_label_create(wrow);
+    lv_obj_set_style_text_font(s_cc_bat_ico, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_text_color(s_cc_bat_ico, C_GREEN, 0);
+    lv_label_set_text(s_cc_bat_ico, LV_SYMBOL_BATTERY_FULL);
+
+    s_cc_bat_lbl = lv_label_create(wrow);
+    lv_obj_set_style_text_font(s_cc_bat_lbl, fxs(), 0);
+    lv_obj_set_style_text_color(s_cc_bat_lbl, C_TEXT2, 0);
+    lv_label_set_text(s_cc_bat_lbl, "--%");
+
     // Tile 1 (Top-Left, x=-82, y=92): Output Mode (Apple Blue when DLNA, Obsidian when Local)
     s_cc_out = lv_button_create(parent);
     style_flat_btn(s_cc_out, C_CARD, 150, 112, 26);
@@ -1028,6 +1046,40 @@ void ui_round_update_status(const app_status_t *st) {
     lv_label_set_text(s_cc_brt_tit, bb);
     lv_bar_set_value(s_cc_brt_bar, st->brightness, LV_ANIM_OFF);
 
+    bsp_display_unlock();
+}
+
+void ui_round_update_battery(int pct, bool charging) {
+    if (!s_cc_bat_ico || !s_cc_bat_lbl) return;
+    if (!bsp_display_lock(50)) return;
+    if (pct < 0) {
+        lv_label_set_text(s_cc_bat_ico, LV_SYMBOL_BATTERY_EMPTY);
+        lv_obj_set_style_text_color(s_cc_bat_ico, C_TEXT2, 0);
+        lv_label_set_text(s_cc_bat_lbl, "--%");
+        lv_obj_set_style_text_color(s_cc_bat_lbl, C_TEXT2, 0);
+    } else {
+        if (pct > 100) pct = 100;
+        const char *ico = LV_SYMBOL_BATTERY_FULL;
+        if (charging)      ico = LV_SYMBOL_CHARGE;
+        else if (pct >= 80) ico = LV_SYMBOL_BATTERY_FULL;
+        else if (pct >= 55) ico = LV_SYMBOL_BATTERY_3;
+        else if (pct >= 30) ico = LV_SYMBOL_BATTERY_2;
+        else if (pct >= 15) ico = LV_SYMBOL_BATTERY_1;
+        else                ico = LV_SYMBOL_BATTERY_EMPTY;
+
+        lv_color_t col = C_GREEN;
+        if (!charging) {
+            if (pct < 15)      col = lv_color_hex(0xFF453A);
+            else if (pct <= 30) col = C_ORANGE;
+        }
+        lv_label_set_text(s_cc_bat_ico, ico);
+        lv_obj_set_style_text_color(s_cc_bat_ico, col, 0);
+
+        char buf[16];
+        snprintf(buf, sizeof(buf), "%d%%", pct);
+        lv_label_set_text(s_cc_bat_lbl, buf);
+        lv_obj_set_style_text_color(s_cc_bat_lbl, (pct < 15 && !charging) ? col : C_TEXT2, 0);
+    }
     bsp_display_unlock();
 }
 
