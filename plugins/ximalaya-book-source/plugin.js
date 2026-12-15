@@ -108,9 +108,16 @@ function albumIdFromUrl(url) {
   return match ? match[1] : "";
 }
 
+function isPlayableTrack(track) {
+  if (!track || !trimmed(track.trackId)) return false;
+  // 过滤需要会员/付费且不可免费收听的 VIP 章节
+  if (track.isPaid && !track.isFree) return false;
+  return true;
+}
+
 function chapterFromTrack(track, index) {
-  const trackId = trimmed(track && track.trackId);
-  if (!trackId) return null;
+  if (!isPlayableTrack(track)) return null;
+  const trackId = trimmed(track.trackId);
   const duration = Number(track.duration);
   return {
     id: trackId,
@@ -182,21 +189,20 @@ export async function search(request) {
   const json = await getJson(
     `https://search.ximalaya.com/front/v1?core=album&kw=${encodeURIComponent(title)}` +
       `&page=${page}&rows=${rows}&spellchecker=true&condition=relation` +
-      `&device=android&version=9.0.75&paidFilter=false`,
+      `&device=android&version=9.0.75&paidFilter=true`,
   );
   const body = (json && json.response) || {};
   const docs = Array.isArray(body.docs) ? body.docs : [];
   const totalPage = Math.max(page, Number(body.totalPage) || page);
 
   const items = docs
-    .filter((doc) => doc && trimmed(doc.id))
+    .filter((doc) => doc && trimmed(doc.id) && !doc.is_paid)
     .map((doc) => {
       const albumId = trimmed(doc.id);
       const anchor = trimmed(doc.nickname);
       const episodes = Number(doc.tracks) || 0;
       const tags = [finishedLabel(doc.is_finished)];
       if (episodes > 0) tags.push(`${episodes} 集`);
-      if (doc.is_paid) tags.push("付费");
       return {
         id: albumId,
         source_url: `${WEB}/album/${albumId}`,
@@ -254,14 +260,16 @@ export async function list_chapters(input) {
   const data = await fetchTrackPage(albumId, page, pageSize);
   const startIndex = (page - 1) * pageSize;
 
+  const items = data.tracks
+    .map((track, offset) => chapterFromTrack(track, startIndex + offset))
+    .filter(Boolean);
+
   return success({
-    items: data.tracks
-      .map((track, offset) => chapterFromTrack(track, startIndex + offset))
-      .filter(Boolean),
+    items,
     page,
     page_size: pageSize,
     total: data.total > 0 ? data.total : null,
-    has_more: page < data.maxPage,
+    has_more: items.length > 0 && page < data.maxPage,
   });
 }
 

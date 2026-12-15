@@ -189,6 +189,34 @@ impl BookRepository {
             .await
     }
 
+    /// Remove stored chapters for a source book that are no longer returned
+    /// by the latest sync (for example, chapters filtered out as VIP/paid).
+    pub async fn prune_source_chapters(
+        &self,
+        book_id: &str,
+        keep_ids: &[String],
+    ) -> Result<usize> {
+        let book_id = book_id.to_owned();
+        let keep: std::collections::HashSet<String> = keep_ids.iter().cloned().collect();
+        self.db
+            .transaction(move |tx| {
+                let mut stmt = tx.prepare("SELECT id FROM chapters WHERE book_id = ?")?;
+                let existing: Vec<String> = stmt
+                    .query_map([&book_id], |row| row.get::<_, String>(0))?
+                    .collect::<std::result::Result<Vec<_>, _>>()?;
+                drop(stmt);
+
+                let mut deleted = 0usize;
+                for id in existing {
+                    if !keep.contains(&id) {
+                        deleted += tx.execute("DELETE FROM chapters WHERE id = ?", [&id])?;
+                    }
+                }
+                Ok(deleted)
+            })
+            .await
+    }
+
     /// All source records and the caller's access grant commit together.
     /// Deterministic IDs plus SQLite's write transaction make concurrent adds
     /// idempotent, including adds by different users and plugin upgrades.

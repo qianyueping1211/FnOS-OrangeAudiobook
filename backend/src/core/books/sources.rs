@@ -406,13 +406,21 @@ impl ScraperService {
                 None => None,
             };
             let chapters_complete = detail.chapters_complete;
+            let mut seen_ids: Vec<String> = detail
+                .chapters
+                .iter()
+                .map(|chapter| source_record_id(&["chapter", &book.id, &chapter.id]))
+                .collect();
             books
                 .update_source_book(&book.id, detail, theme_color)
                 .await?;
             if !chapters_complete && supports_chapter_listing(&plugin) {
-                self.refresh_source_chapter_pages(books, &source.id, &book)
+                let extra_ids = self
+                    .refresh_source_chapter_pages(books, &source.id, &book)
                     .await?;
+                seen_ids.extend(extra_ids);
             }
+            books.prune_source_chapters(&book.id, &seen_ids).await?;
             updated += 1;
         }
 
@@ -428,7 +436,8 @@ impl ScraperService {
         books: &BookRepository,
         source_id: &crate::plugin::types::PluginId,
         book: &crate::db::models::Book,
-    ) -> Result<()> {
+    ) -> Result<Vec<String>> {
+        let mut seen_ids = Vec::new();
         for page_number in 2..=SYNC_MAX_CHAPTER_PAGES {
             let request = ChapterListRequest {
                 source: SourceRef {
@@ -452,6 +461,11 @@ impl ScraperService {
                 serde_json::from_value(output).map_err(|error| source_error(error.to_string()))?;
             page.validate().map_err(source_error)?;
             books.append_source_chapters(&book.id, &page.items).await?;
+            seen_ids.extend(
+                page.items
+                    .iter()
+                    .map(|chapter| source_record_id(&["chapter", &book.id, &chapter.id])),
+            );
             // Without an explicit answer, a short page is the last one.
             let has_more = page
                 .has_more
@@ -460,7 +474,7 @@ impl ScraperService {
                 break;
             }
         }
-        Ok(())
+        Ok(seen_ids)
     }
 
     pub async fn resolve_source_audio(
