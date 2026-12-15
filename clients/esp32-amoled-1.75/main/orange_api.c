@@ -266,7 +266,16 @@ static int parse_books_json(const char *json, book_item_t *out, int max_count, b
         copy_jstr(it, "library_id", b->library_id, sizeof(b->library_id));
 
         if (b->id[0] && b->title[0]) {
-            count++;
+            bool dup = false;
+            if (is_recent) {
+                for (int k = 0; k < count; k++) {
+                    if (strcmp(out[k].id, b->id) == 0) {
+                        dup = true;
+                        break;
+                    }
+                }
+            }
+            if (!dup) count++;
         }
     }
     cJSON_Delete(root);
