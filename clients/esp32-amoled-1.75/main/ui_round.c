@@ -1165,7 +1165,7 @@ void ui_round_update_status(const app_status_t *st) {
 
 bool ui_round_update_battery(int pct, bool charging) {
     if (!s_cc_bat_ico || !s_cc_bat_lbl) return false;
-    if (!bsp_display_lock(300)) return false;
+    if (bsp_display_lock(300) != ESP_OK) return false;
     s_bat_pct = pct;
     s_bat_charging = charging;
     if (pct < 0) {
