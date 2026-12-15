@@ -33,7 +33,6 @@ static lv_font_t *s_font_xs = NULL; // 17px (crisp Chinese strokes on 326 PPI AM
 static lv_font_t *s_font_sm = NULL; // 18px
 static lv_font_t *s_font_md = NULL; // 22px
 static lv_font_t *s_font_lg = NULL; // 32px
-static lv_font_t *s_font_xl = NULL; // 72px (Nightstand charging digits)
 static bool (*s_orig_get_glyph_dsc)(const lv_font_t *, lv_font_glyph_dsc_t *, uint32_t, uint32_t) = NULL;
 
 // Guard against LVGL 9.4 lv_tiny_ttf kerning-cache adv_w corruption that merges adjacent CJK glyphs
@@ -980,11 +979,14 @@ static void build_charging_overlay(lv_obj_t *parent) {
     lv_obj_remove_flag(ico, LV_OBJ_FLAG_CLICKABLE);
 
     s_chg_pct = lv_label_create(s_chg_ovl);
-    lv_obj_set_style_text_font(s_chg_pct, s_font_xl ? s_font_xl : flg(), 0);
+    lv_obj_set_style_text_font(s_chg_pct, &lv_font_montserrat_28, 0);
     lv_obj_set_style_text_color(s_chg_pct, C_GREEN, 0);
     lv_obj_set_style_text_letter_space(s_chg_pct, 1, 0);
+    lv_obj_set_style_transform_scale(s_chg_pct, 512, 0); // 2.0x -> 56px crisp Nightstand digits
+    lv_obj_set_style_transform_pivot_x(s_chg_pct, LV_PCT(50), 0);
+    lv_obj_set_style_transform_pivot_y(s_chg_pct, LV_PCT(50), 0);
     lv_label_set_text(s_chg_pct, "--%");
-    lv_obj_align(s_chg_pct, LV_ALIGN_CENTER, 0, -6);
+    lv_obj_align(s_chg_pct, LV_ALIGN_CENTER, 0, -4);
     lv_obj_remove_flag(s_chg_pct, LV_OBJ_FLAG_CLICKABLE);
 
     s_chg_sub = lv_label_create(s_chg_ovl);
@@ -1015,8 +1017,7 @@ void ui_round_init(const ui_callbacks_t *cbs, const uint8_t *font_data, size_t f
         s_font_xs = s_font_sm;
         s_font_md = create_cjk_font(font_data, font_size, 21, 512);
         s_font_lg = create_cjk_font(font_data, font_size, 28, 256);
-        s_font_xl = lv_tiny_ttf_create_data_ex(font_data, font_size, 72, LV_FONT_KERNING_NONE, 32);
-        ESP_LOGI(TAG, "Apple Watch Sans-Serif fonts ready (%d bytes, 4 sizes)", (int)font_size);
+        ESP_LOGI(TAG, "Apple Watch Sans-Serif fonts ready (%d bytes, 3 sizes)", (int)font_size);
     }
 
     s_root = lv_obj_create(NULL);
