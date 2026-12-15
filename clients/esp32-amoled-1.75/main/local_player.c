@@ -34,7 +34,7 @@ static volatile int  s_pos_sec = 0;
 
 static char s_play_url[640] = "";
 
-#define STREAM_INBUF_SIZE   (16 * 1024)
+#define STREAM_INBUF_SIZE   (32 * 1024)
 #define STREAM_OUTBUF_SIZE  (16 * 1024)
 
 static int map_es8311_vol(int vol_0_100) {
@@ -79,7 +79,7 @@ static void player_task(void *arg) {
         .url = s_play_url,
         .method = HTTP_METHOD_GET,
         .timeout_ms = 5000,
-        .buffer_size = 4096,
+        .buffer_size = 8192,
         .buffer_size_tx = 2048,
         .user_agent = "Mozilla/5.0 (OrangeAudiobook-ESP32)",
         .crt_bundle_attach = esp_crt_bundle_attach,
@@ -269,8 +269,9 @@ static void player_task(void *arg) {
                 total_samples += (int64_t)(out.decoded_size / (2 * sizeof(int16_t)));
             }
             s_pos_sec = (int)(total_samples / cur_hz);
+        } else {
+            vTaskDelay(pdMS_TO_TICKS(1));
         }
-        vTaskDelay(pdMS_TO_TICKS(1));
     }
 
     esp_audio_simple_dec_close(dec);
@@ -391,9 +392,9 @@ esp_err_t local_player_play(const char *url) {
     s_play_url[sizeof(s_play_url) - 1] = '\0';
     s_stop_req = false;
     s_paused = false;
-    // Allocate 28KB decoder task stack in 8MB PSRAM (0 bytes of internal DMA SRAM!)
+    // Allocate 28KB decoder task stack in 8MB PSRAM; priority 6 (above LVGL) prevents I2S underrun stutter!
     BaseType_t ok = xTaskCreatePinnedToCoreWithCaps(
-        player_task, "audio_play", 28672, NULL, 3, &s_task, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+        player_task, "audio_play", 28672, NULL, 6, &s_task, 1, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (ok != pdPASS) {
         ESP_LOGE(TAG, "xTaskCreate audio_play failed (free_int=%u free_psram=%u)",
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),

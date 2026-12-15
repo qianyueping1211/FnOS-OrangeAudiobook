@@ -562,11 +562,18 @@ static void app_worker_task(void *arg) {
             ui_round_update_status(&s_state);
         }
 
-        // Smooth local 1s tick + lightweight 5s DLNA poll (keeps pause/play snappy!)
+        // Smooth local 1s tick + detect failed local stream (e.g. HTTP 500 VIP chapter)
         static int64_t last_tick_ms = 0;
         if (s_state.is_playing && now_ms - last_tick_ms >= 1000) {
             last_tick_ms = now_ms;
-            s_state.pos_sec++;
+            if (s_state.output_mode == OUTPUT_LOCAL && !local_player_is_active()) {
+                s_state.is_playing = false;
+                if (s_state.pos_sec == 0) {
+                    snprintf(s_state.status_text, sizeof(s_state.status_text), "无法播放，请换一集");
+                }
+            } else {
+                s_state.pos_sec++;
+            }
             ui_round_update_status(&s_state);
         }
 
