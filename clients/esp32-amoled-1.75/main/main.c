@@ -336,7 +336,7 @@ static void app_worker_task(void *arg) {
                                 ui_round_update_status(&s_state);
                             }
                         } else {
-                            if (local_player_get_position_sec() > 0) {
+                            if (local_player_is_active()) {
                                 local_player_resume();
                                 s_state.is_playing = true;
                                 ui_round_update_status(&s_state);

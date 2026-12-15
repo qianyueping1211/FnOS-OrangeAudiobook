@@ -425,6 +425,7 @@ void local_player_stop(void) {
         }
     }
     s_playing = false;
+    s_pos_sec = 0;
 }
 
 void local_player_set_volume(int vol_0_100) {
@@ -435,6 +436,7 @@ void local_player_set_volume(int vol_0_100) {
 }
 
 bool local_player_is_playing(void) { return s_playing && !s_paused; }
+bool local_player_is_active(void)  { return s_task != NULL; }
 int  local_player_get_position_sec(void) { return s_pos_sec; }
 
 esp_codec_dev_handle_t local_player_get_mic_handle(void) { return s_mic; }

@@ -13,6 +13,7 @@ void local_player_resume(void);
 void local_player_stop(void);
 void local_player_set_volume(int vol_0_100);
 bool local_player_is_playing(void);
+bool local_player_is_active(void);
 int  local_player_get_position_sec(void);
 void local_player_mic_clock_acquire(bool enable);
 esp_codec_dev_handle_t local_player_get_mic_handle(void);
