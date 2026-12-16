@@ -778,7 +778,8 @@ static void side_button_task(void *arg) {
                 }
                 bool vbus_good = (st1 & 0x20) != 0;
                 bool bat_present = (st1 & 0x08) != 0;
-                bool charging = vbus_good && (((st2 & 0x60) == 0x20) || ((st2 & 0x07) <= 3));
+                // Treat USB power connected (VBUS good) as on-charger (covers both active charging & 100% CHG_DONE)
+                bool charging = vbus_good;
                 int pct = (bat_present && soc <= 100) ? (int)soc : -1;
                 if (pct != last_bat_pct || charging != last_bat_chg) {
                     if (ui_round_update_battery(pct, charging)) {

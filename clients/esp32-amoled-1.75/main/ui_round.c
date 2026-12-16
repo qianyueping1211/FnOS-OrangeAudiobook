@@ -189,6 +189,7 @@ static void amoled_idle_timer_cb(lv_timer_t *t) {
             refresh_chg_overlay_visuals();
             lv_obj_remove_flag(s_chg_ovl, LV_OBJ_FLAG_HIDDEN);
             lv_obj_move_foreground(s_chg_ovl);
+            ESP_LOGI(TAG, "Nightstand charging lock screen ON (%d%%)", s_bat_pct);
         }
         if (!s_screen_dimmed) {
             s_screen_dimmed = true;
