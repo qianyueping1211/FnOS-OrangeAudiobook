@@ -188,7 +188,7 @@ static void net_reader_task(void *arg) {
 
     int64_t bytes_pos = (int64_t)probed;
     bool seeked = false;
-    if (rb->dec_type == ESP_AUDIO_SIMPLE_DEC_TYPE_MP3 && s_start_sec > 3 && s_dur_sec > 0 && content_len > 65536) {
+    if (rb->dec_type == ESP_AUDIO_SIMPLE_DEC_TYPE_MP3 && content_len > 65536) {
         int64_t audio_start = 0;
         if (probed >= 10 && tmp[0] == 'I' && tmp[1] == 'D' && tmp[2] == '3') {
             audio_start = 10 + (((int64_t)(tmp[6] & 0x7F) << 21) | ((int64_t)(tmp[7] & 0x7F) << 14) |
@@ -196,8 +196,14 @@ static void net_reader_task(void *arg) {
             if (audio_start >= content_len - 4096) audio_start = 0;
         }
         int64_t audio_bytes = content_len - audio_start;
-        int64_t byte_off = audio_start + (audio_bytes * (int64_t)s_start_sec) / (int64_t)s_dur_sec;
+        int64_t byte_off = audio_start;
+        int want_pos = 0;
+        if (s_start_sec > 3 && s_dur_sec > 0) {
+            byte_off = audio_start + (audio_bytes * (int64_t)s_start_sec) / (int64_t)s_dur_sec;
+            want_pos = s_start_sec;
+        }
         if (byte_off > content_len - 4096) byte_off = content_len - 4096;
+        // Always Range-jump past large ID3v2 cover art (100KB-300KB) or to resume timestamp!
         if (byte_off > 4096) {
             esp_http_client_close(cli);
             char range_hdr[64];
@@ -207,10 +213,11 @@ static void net_reader_task(void *arg) {
                 esp_http_client_fetch_headers(cli);
                 int rstatus = esp_http_client_get_status_code(cli);
                 if (rstatus == 206 || rstatus == 200) {
-                    rb->base_pos_sec = (rstatus == 206) ? s_start_sec : 0;
+                    rb->base_pos_sec = (rstatus == 206) ? want_pos : 0;
                     bytes_pos = (rstatus == 206) ? byte_off : 0;
                     seeked = true;
-                    ESP_LOGI(TAG, "MP3 Range seek to %ds (%s) status=%d", rb->base_pos_sec, range_hdr, rstatus);
+                    ESP_LOGI(TAG, "MP3 Range jump to %ds (%s, id3=%lld) status=%d",
+                             rb->base_pos_sec, range_hdr, (long long)audio_start, rstatus);
                 }
             }
         }
@@ -287,9 +294,8 @@ static void player_task(void *arg) {
         goto cleanup;
     }
 
-    // Spawn HTTP producer on Core 0 (Wi-Fi core) so Core 1 audio decode/I2S NEVER blocks on network!
-    if (xTaskCreatePinnedToCoreWithCaps(net_reader_task, "audio_net", 6144, rb, 4, NULL, 0,
-                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
+    // Spawn HTTP producer on Core 0 (Wi-Fi core, internal SRAM stack) so Core 1 audio decode/I2S NEVER blocks on network!
+    if (xTaskCreatePinnedToCore(net_reader_task, "audio_net", 5120, rb, 4, NULL, 0) != pdPASS) {
         ESP_LOGE(TAG, "Failed to spawn audio_net");
         rb->net_done = true;
         goto cleanup;
