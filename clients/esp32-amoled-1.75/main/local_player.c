@@ -37,8 +37,58 @@ static volatile int  s_dur_sec = 0;
 
 static char s_play_url[640] = "";
 
-#define STREAM_INBUF_SIZE   (32 * 1024)
+#define STREAM_RING_SIZE    (256 * 1024)
+#define STREAM_INBUF_SIZE   (16 * 1024)
 #define STREAM_OUTBUF_SIZE  (16 * 1024)
+
+typedef struct {
+    uint8_t *data;
+    size_t   size;
+    volatile size_t head;
+    volatile size_t tail;
+    volatile bool   ready;
+    volatile bool   eof;
+    volatile bool   net_done;
+    esp_audio_simple_dec_type_t dec_type;
+    int      base_pos_sec;
+} stream_ring_t;
+
+static inline size_t rb_avail(const stream_ring_t *rb) {
+    size_t h = rb->head, t = rb->tail;
+    return (h >= t) ? (h - t) : (rb->size - t + h);
+}
+
+static inline size_t rb_free(const stream_ring_t *rb) {
+    return rb->size - 1 - rb_avail(rb);
+}
+
+static size_t rb_write(stream_ring_t *rb, const uint8_t *src, size_t len) {
+    size_t sp = rb_free(rb);
+    if (len > sp) len = sp;
+    if (len == 0) return 0;
+    size_t h = rb->head;
+    size_t first = rb->size - h;
+    if (first > len) first = len;
+    memcpy(rb->data + h, src, first);
+    if (len > first) memcpy(rb->data, src + first, len - first);
+    __sync_synchronize();
+    rb->head = (h + len) % rb->size;
+    return len;
+}
+
+static size_t rb_read(stream_ring_t *rb, uint8_t *dst, size_t len) {
+    size_t av = rb_avail(rb);
+    if (len > av) len = av;
+    if (len == 0) return 0;
+    size_t t = rb->tail;
+    size_t first = rb->size - t;
+    if (first > len) first = len;
+    memcpy(dst, rb->data + t, first);
+    if (len > first) memcpy(dst + first, rb->data, len - first);
+    __sync_synchronize();
+    rb->tail = (t + len) % rb->size;
+    return len;
+}
 
 static int map_es8311_vol(int vol_0_100) {
     if (vol_0_100 <= 0) return 0;
@@ -73,29 +123,34 @@ static esp_audio_simple_dec_type_t detect_audio_type(const uint8_t *buf, size_t 
     return ESP_AUDIO_SIMPLE_DEC_TYPE_MP3;
 }
 
-static void player_task(void *arg) {
-    uint8_t *inbuf     = heap_caps_malloc(STREAM_INBUF_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    size_t   out_cap   = STREAM_OUTBUF_SIZE;
-    uint8_t *outbuf    = heap_caps_malloc(out_cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    size_t   stereo_cap = STREAM_OUTBUF_SIZE * 2;
-    int16_t *stereo_buf = heap_caps_malloc(stereo_cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-
-    if (!inbuf || !outbuf || !stereo_buf) {
-        ESP_LOGE(TAG, "OOM allocating audio buffers");
-        goto cleanup;
+// Core 0 HTTP producer: fills 256KB PSRAM ring buffer & auto-reconnects on Wi-Fi timeout
+static void net_reader_task(void *arg) {
+    stream_ring_t *rb = (stream_ring_t *)arg;
+    uint8_t *tmp = heap_caps_malloc(4096, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!tmp) {
+        rb->eof = true;
+        rb->net_done = true;
+        vTaskDelete(NULL);
+        return;
     }
 
     esp_http_client_config_t cfg = {
         .url = s_play_url,
         .method = HTTP_METHOD_GET,
-        .timeout_ms = 5000,
-        .buffer_size = 8192,
+        .timeout_ms = 6000,
+        .buffer_size = 4096,
         .buffer_size_tx = 2048,
         .user_agent = "Mozilla/5.0 (OrangeAudiobook-ESP32)",
         .crt_bundle_attach = esp_crt_bundle_attach,
     };
     esp_http_client_handle_t cli = esp_http_client_init(&cfg);
-    if (!cli) goto cleanup;
+    if (!cli) {
+        free(tmp);
+        rb->eof = true;
+        rb->net_done = true;
+        vTaskDelete(NULL);
+        return;
+    }
 
     const char *tok = orange_api_get_token();
     if (tok && tok[0]) {
@@ -106,48 +161,38 @@ static void player_task(void *arg) {
 
     if (esp_http_client_open(cli, 0) != ESP_OK) {
         ESP_LOGE(TAG, "HTTP open failed");
-        esp_http_client_cleanup(cli);
-        goto cleanup;
+        goto net_done;
     }
     int64_t content_len = esp_http_client_fetch_headers(cli);
     int status = esp_http_client_get_status_code(cli);
     if (status < 200 || status >= 300) {
         ESP_LOGE(TAG, "Stream HTTP status=%d", status);
-        esp_http_client_close(cli);
-        esp_http_client_cleanup(cli);
-        goto cleanup;
+        goto net_done;
     }
 
-    // Read initial probe bytes to detect container/codec (M4A, MP3, FLAC, WAV, OGG, AAC)
-    size_t buffered = 0;
-    bool http_eof = false;
-    while (buffered < 4096 && !s_stop_req) {
-        int r = esp_http_client_read(cli, (char *)(inbuf + buffered), 4096 - buffered);
-        if (r > 0) {
-            buffered += (size_t)r;
-        } else {
-            http_eof = true;
-            break;
-        }
+    // Probe initial 4KB to detect container/codec
+    size_t probed = 0;
+    while (probed < 4096 && !s_stop_req) {
+        int r = esp_http_client_read(cli, (char *)(tmp + probed), 4096 - probed);
+        if (r > 0) probed += (size_t)r;
+        else break;
     }
-    if (buffered < 16 || s_stop_req) {
-        ESP_LOGW(TAG, "Stream too short (%u bytes)", (unsigned)buffered);
-        esp_http_client_close(cli);
-        esp_http_client_cleanup(cli);
-        goto cleanup;
+    if (probed < 16 || s_stop_req) {
+        ESP_LOGW(TAG, "Stream too short (%u bytes)", (unsigned)probed);
+        goto net_done;
     }
 
-    esp_audio_simple_dec_type_t dec_type = detect_audio_type(inbuf, buffered);
+    rb->dec_type = detect_audio_type(tmp, probed);
     ESP_LOGI(TAG, "Detected stream codec: %s (first 4=%02x %02x %02x %02x len=%lld)",
-             esp_audio_simple_dec_get_name(dec_type), inbuf[0], inbuf[1], inbuf[2], inbuf[3], (long long)content_len);
+             esp_audio_simple_dec_get_name(rb->dec_type), tmp[0], tmp[1], tmp[2], tmp[3], (long long)content_len);
 
-    // Byte-range seek for MP3 when resuming from saved timestamp (skips ID3 & jumps to target frame)
-    int base_pos_sec = 0;
-    if (dec_type == ESP_AUDIO_SIMPLE_DEC_TYPE_MP3 && s_start_sec > 3 && s_dur_sec > 0 && content_len > 65536) {
+    int64_t bytes_pos = (int64_t)probed;
+    bool seeked = false;
+    if (rb->dec_type == ESP_AUDIO_SIMPLE_DEC_TYPE_MP3 && s_start_sec > 3 && s_dur_sec > 0 && content_len > 65536) {
         int64_t audio_start = 0;
-        if (buffered >= 10 && inbuf[0] == 'I' && inbuf[1] == 'D' && inbuf[2] == '3') {
-            audio_start = 10 + (((int64_t)(inbuf[6] & 0x7F) << 21) | ((int64_t)(inbuf[7] & 0x7F) << 14) |
-                                ((int64_t)(inbuf[8] & 0x7F) << 7) | (int64_t)(inbuf[9] & 0x7F));
+        if (probed >= 10 && tmp[0] == 'I' && tmp[1] == 'D' && tmp[2] == '3') {
+            audio_start = 10 + (((int64_t)(tmp[6] & 0x7F) << 21) | ((int64_t)(tmp[7] & 0x7F) << 14) |
+                                ((int64_t)(tmp[8] & 0x7F) << 7) | (int64_t)(tmp[9] & 0x7F));
             if (audio_start >= content_len - 4096) audio_start = 0;
         }
         int64_t audio_bytes = content_len - audio_start;
@@ -162,14 +207,103 @@ static void player_task(void *arg) {
                 esp_http_client_fetch_headers(cli);
                 int rstatus = esp_http_client_get_status_code(cli);
                 if (rstatus == 206 || rstatus == 200) {
-                    buffered = 0;
-                    http_eof = false;
-                    base_pos_sec = (rstatus == 206) ? s_start_sec : 0;
-                    ESP_LOGI(TAG, "MP3 Range seek to %ds (%s) status=%d", base_pos_sec, range_hdr, rstatus);
+                    rb->base_pos_sec = (rstatus == 206) ? s_start_sec : 0;
+                    bytes_pos = (rstatus == 206) ? byte_off : 0;
+                    seeked = true;
+                    ESP_LOGI(TAG, "MP3 Range seek to %ds (%s) status=%d", rb->base_pos_sec, range_hdr, rstatus);
                 }
             }
         }
     }
+
+    if (!seeked) {
+        rb_write(rb, tmp, probed);
+    }
+    __sync_synchronize();
+    rb->ready = true;
+
+    int retries = 0;
+    while (!s_stop_req) {
+        if (rb_free(rb) < 4096) {
+            vTaskDelay(pdMS_TO_TICKS(15));
+            continue;
+        }
+        int r = esp_http_client_read(cli, (char *)tmp, 4096);
+        if (r > 0) {
+            retries = 0;
+            size_t off = 0;
+            while (off < (size_t)r && !s_stop_req) {
+                size_t w = rb_write(rb, tmp + off, (size_t)r - off);
+                if (w > 0) off += w;
+                else vTaskDelay(pdMS_TO_TICKS(10));
+            }
+            bytes_pos += r;
+        } else if (r == 0 && (content_len <= 0 || bytes_pos >= content_len)) {
+            break; // Clean EOF
+        } else {
+            // Transient Wi-Fi stall/timeout: reconnect from exact byte offset using Range
+            if (s_stop_req || content_len <= 0 || bytes_pos >= content_len || ++retries > 4) {
+                ESP_LOGW(TAG, "HTTP stream ended/err r=%d pos=%lld/%lld retries=%d",
+                         r, (long long)bytes_pos, (long long)content_len, retries);
+                break;
+            }
+            ESP_LOGW(TAG, "HTTP read retry %d at byte %lld/%lld", retries, (long long)bytes_pos, (long long)content_len);
+            esp_http_client_close(cli);
+            vTaskDelay(pdMS_TO_TICKS(150));
+            char range_hdr[64];
+            snprintf(range_hdr, sizeof(range_hdr), "bytes=%lld-", (long long)bytes_pos);
+            esp_http_client_set_header(cli, "Range", range_hdr);
+            if (esp_http_client_open(cli, 0) != ESP_OK) continue;
+            esp_http_client_fetch_headers(cli);
+            int rs = esp_http_client_get_status_code(cli);
+            if (rs != 206) break;
+        }
+    }
+
+net_done:
+    esp_http_client_close(cli);
+    esp_http_client_cleanup(cli);
+    free(tmp);
+    __sync_synchronize();
+    rb->eof = true;
+    rb->net_done = true;
+    vTaskDelete(NULL);
+}
+
+static void player_task(void *arg) {
+    uint8_t *inbuf      = heap_caps_malloc(STREAM_INBUF_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    size_t   out_cap    = STREAM_OUTBUF_SIZE;
+    uint8_t *outbuf     = heap_caps_malloc(out_cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    size_t   stereo_cap = STREAM_OUTBUF_SIZE * 2;
+    int16_t *stereo_buf = heap_caps_malloc(stereo_cap, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    stream_ring_t *rb   = heap_caps_calloc(1, sizeof(stream_ring_t), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    if (rb) {
+        rb->size = STREAM_RING_SIZE;
+        rb->data = heap_caps_malloc(STREAM_RING_SIZE, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    }
+
+    if (!inbuf || !outbuf || !stereo_buf || !rb || !rb->data) {
+        ESP_LOGE(TAG, "OOM allocating audio buffers");
+        goto cleanup;
+    }
+
+    // Spawn HTTP producer on Core 0 (Wi-Fi core) so Core 1 audio decode/I2S NEVER blocks on network!
+    if (xTaskCreatePinnedToCoreWithCaps(net_reader_task, "audio_net", 6144, rb, 4, NULL, 0,
+                                        MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT) != pdPASS) {
+        ESP_LOGE(TAG, "Failed to spawn audio_net");
+        rb->net_done = true;
+        goto cleanup;
+    }
+
+    while (!rb->ready && !rb->eof && !s_stop_req) {
+        vTaskDelay(pdMS_TO_TICKS(15));
+    }
+    if (!rb->ready || s_stop_req) {
+        goto cleanup;
+    }
+
+    esp_audio_simple_dec_type_t dec_type = rb->dec_type;
+    int base_pos_sec = rb->base_pos_sec;
 
     esp_audio_simple_dec_cfg_t dec_cfg = {
         .dec_type = dec_type,
@@ -180,8 +314,6 @@ static void player_task(void *arg) {
     esp_audio_simple_dec_handle_t dec = NULL;
     if (esp_audio_simple_dec_open(&dec_cfg, &dec) != ESP_AUDIO_ERR_OK || !dec) {
         ESP_LOGE(TAG, "Failed to open simple decoder (%s)", esp_audio_simple_dec_get_name(dec_type));
-        esp_http_client_close(cli);
-        esp_http_client_cleanup(cli);
         goto cleanup;
     }
 
@@ -192,7 +324,8 @@ static void player_task(void *arg) {
     int cur_hz = 44100;
     int cur_ch = 2;
     bool natural_eof = false;
-    size_t rd_off = 0; // Read cursor to avoid per-frame PSRAM memmove
+    size_t buffered = 0;
+    size_t rd_off = 0;
 
     while (!s_stop_req) {
         if (s_paused) {
@@ -205,27 +338,25 @@ static void player_task(void *arg) {
             buffered = avail;
             rd_off = 0;
         }
-        if (!http_eof && (buffered - rd_off) < STREAM_INBUF_SIZE / 2 && buffered < STREAM_INBUF_SIZE) {
-            int r = esp_http_client_read(cli, (char *)(inbuf + buffered), STREAM_INBUF_SIZE - buffered);
-            if (r > 0) {
-                buffered += (size_t)r;
-            } else if (r == 0) {
-                http_eof = true;
-            } else {
-                ESP_LOGW(TAG, "HTTP read error %d", r);
-                http_eof = true;
-            }
+        if (buffered < STREAM_INBUF_SIZE) {
+            size_t got = rb_read(rb, inbuf + buffered, STREAM_INBUF_SIZE - buffered);
+            if (got > 0) buffered += got;
         }
         avail = buffered - rd_off;
-        if (avail == 0 && http_eof) {
-            natural_eof = true;
-            break;
+        bool ring_eof = rb->eof && (rb_avail(rb) == 0);
+        if (avail == 0) {
+            if (ring_eof) {
+                natural_eof = true;
+                break;
+            }
+            vTaskDelay(pdMS_TO_TICKS(10));
+            continue;
         }
 
         esp_audio_simple_dec_raw_t raw = {
             .buffer = inbuf + rd_off,
             .len = (uint32_t)avail,
-            .eos = http_eof,
+            .eos = ring_eof,
             .consumed = 0,
             .frame_recover = ESP_AUDIO_SIMPLE_DEC_RECOVERY_NONE,
         };
@@ -260,7 +391,7 @@ static void player_task(void *arg) {
                 buffered = 0;
             }
         } else if (derr != ESP_AUDIO_ERR_OK) {
-            if (http_eof) {
+            if (ring_eof) {
                 natural_eof = true;
                 break;
             }
@@ -268,7 +399,7 @@ static void player_task(void *arg) {
                 rd_off = 0;
                 buffered = 0;
             }
-        } else if (http_eof && out.decoded_size == 0) {
+        } else if (ring_eof && out.decoded_size == 0) {
             natural_eof = true;
             break;
         }
@@ -325,8 +456,6 @@ static void player_task(void *arg) {
     if (codec_opened && s_spk) {
         esp_codec_dev_close(s_spk);
     }
-    esp_http_client_close(cli);
-    esp_http_client_cleanup(cli);
 
     s_playing = false;
     if (natural_eof && total_samples > 0 && !s_stop_req && s_on_end) {
@@ -334,6 +463,14 @@ static void player_task(void *arg) {
     }
 
 cleanup:
+    if (rb) {
+        s_stop_req = true;
+        for (int i = 0; i < 400 && !rb->net_done; i++) {
+            vTaskDelay(pdMS_TO_TICKS(20));
+        }
+        free(rb->data);
+        free(rb);
+    }
     free(inbuf);
     free(outbuf);
     free(stereo_buf);
