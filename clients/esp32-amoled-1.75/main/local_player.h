@@ -8,6 +8,7 @@ typedef void (*local_player_end_cb_t)(void);
 
 esp_err_t local_player_init(local_player_end_cb_t on_end);
 esp_err_t local_player_play(const char *url);
+esp_err_t local_player_play_at(const char *url, int start_sec, int dur_sec);
 void local_player_pause(void);
 void local_player_resume(void);
 void local_player_stop(void);

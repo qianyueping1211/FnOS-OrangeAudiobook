@@ -181,7 +181,7 @@ static void play_chapter_index(int idx, int start_pos_sec) {
         }
     } else {
         s_state.output_mode = OUTPUT_LOCAL;
-        err = local_player_play(stream_url);
+        err = local_player_play_at(stream_url, start_pos_sec, ch->duration);
     }
 
     if (err == ESP_OK) {
@@ -363,8 +363,14 @@ static void app_worker_task(void *arg) {
                     if (s_state.dur_sec > 0) {
                         int target = s_state.dur_sec * cmd.arg1 / 100;
                         s_state.pos_sec = target;
-                        if (s_state.output_mode == OUTPUT_DLNA) dlna_seek(target);
-                        ui_round_update_status(&s_state);
+                        if (s_state.output_mode == OUTPUT_DLNA) {
+                            dlna_seek(target);
+                            ui_round_update_status(&s_state);
+                        } else if (s_state.is_playing && s_chapter_count > 0) {
+                            play_chapter_index(s_state.current_chapter_idx, target);
+                        } else {
+                            ui_round_update_status(&s_state);
+                        }
                     }
                     break;
 
@@ -533,8 +539,10 @@ static void app_worker_task(void *arg) {
                         ui_round_set_voice_banner("未听清，请重试");
                         vTaskDelay(pdMS_TO_TICKS(900));
                         ui_round_set_voice_banner(NULL);
-                        snprintf(s_state.status_text, sizeof(s_state.status_text), "未听清，请重试");
-                        ui_round_update_status(&s_state);
+                        if (!s_state.has_current_book) {
+                            snprintf(s_state.status_text, sizeof(s_state.status_text), "未听清，请重试");
+                            ui_round_update_status(&s_state);
+                        }
                     }
                     // If voice search didn't start a new book, resume local playback & reopen ES8311 cleanly
                     if (!started_new && s_state.output_mode == OUTPUT_LOCAL && s_state.is_playing && local_player_is_active()) {

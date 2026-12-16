@@ -32,6 +32,8 @@ static volatile bool s_playing = false;
 static volatile bool s_need_reopen = false;
 static volatile int  s_volume = 85;
 static volatile int  s_pos_sec = 0;
+static volatile int  s_start_sec = 0;
+static volatile int  s_dur_sec = 0;
 
 static char s_play_url[640] = "";
 
@@ -107,7 +109,7 @@ static void player_task(void *arg) {
         esp_http_client_cleanup(cli);
         goto cleanup;
     }
-    esp_http_client_fetch_headers(cli);
+    int64_t content_len = esp_http_client_fetch_headers(cli);
     int status = esp_http_client_get_status_code(cli);
     if (status < 200 || status >= 300) {
         ESP_LOGE(TAG, "Stream HTTP status=%d", status);
@@ -136,8 +138,38 @@ static void player_task(void *arg) {
     }
 
     esp_audio_simple_dec_type_t dec_type = detect_audio_type(inbuf, buffered);
-    ESP_LOGI(TAG, "Detected stream codec: %s (first 4=%02x %02x %02x %02x)",
-             esp_audio_simple_dec_get_name(dec_type), inbuf[0], inbuf[1], inbuf[2], inbuf[3]);
+    ESP_LOGI(TAG, "Detected stream codec: %s (first 4=%02x %02x %02x %02x len=%lld)",
+             esp_audio_simple_dec_get_name(dec_type), inbuf[0], inbuf[1], inbuf[2], inbuf[3], (long long)content_len);
+
+    // Byte-range seek for MP3 when resuming from saved timestamp (skips ID3 & jumps to target frame)
+    int base_pos_sec = 0;
+    if (dec_type == ESP_AUDIO_SIMPLE_DEC_TYPE_MP3 && s_start_sec > 3 && s_dur_sec > 0 && content_len > 65536) {
+        int64_t audio_start = 0;
+        if (buffered >= 10 && inbuf[0] == 'I' && inbuf[1] == 'D' && inbuf[2] == '3') {
+            audio_start = 10 + (((int64_t)(inbuf[6] & 0x7F) << 21) | ((int64_t)(inbuf[7] & 0x7F) << 14) |
+                                ((int64_t)(inbuf[8] & 0x7F) << 7) | (int64_t)(inbuf[9] & 0x7F));
+            if (audio_start >= content_len - 4096) audio_start = 0;
+        }
+        int64_t audio_bytes = content_len - audio_start;
+        int64_t byte_off = audio_start + (audio_bytes * (int64_t)s_start_sec) / (int64_t)s_dur_sec;
+        if (byte_off > content_len - 4096) byte_off = content_len - 4096;
+        if (byte_off > 4096) {
+            esp_http_client_close(cli);
+            char range_hdr[64];
+            snprintf(range_hdr, sizeof(range_hdr), "bytes=%lld-", (long long)byte_off);
+            esp_http_client_set_header(cli, "Range", range_hdr);
+            if (esp_http_client_open(cli, 0) == ESP_OK) {
+                esp_http_client_fetch_headers(cli);
+                int rstatus = esp_http_client_get_status_code(cli);
+                if (rstatus == 206 || rstatus == 200) {
+                    buffered = 0;
+                    http_eof = false;
+                    base_pos_sec = (rstatus == 206) ? s_start_sec : 0;
+                    ESP_LOGI(TAG, "MP3 Range seek to %ds (%s) status=%d", base_pos_sec, range_hdr, rstatus);
+                }
+            }
+        }
+    }
 
     esp_audio_simple_dec_cfg_t dec_cfg = {
         .dec_type = dec_type,
@@ -154,7 +186,7 @@ static void player_task(void *arg) {
     }
 
     s_playing = true;
-    s_pos_sec = 0;
+    s_pos_sec = base_pos_sec;
     bool codec_opened = false;
     int64_t total_samples = 0;
     int cur_hz = 44100;
@@ -283,7 +315,7 @@ static void player_task(void *arg) {
                 esp_codec_dev_write(s_spk, outbuf, out.decoded_size);
                 total_samples += (int64_t)(out.decoded_size / (2 * sizeof(int16_t)));
             }
-            s_pos_sec = (int)(total_samples / cur_hz);
+            s_pos_sec = base_pos_sec + (int)(total_samples / cur_hz);
         } else {
             vTaskDelay(pdMS_TO_TICKS(1));
         }
@@ -400,11 +432,13 @@ esp_err_t local_player_init(local_player_end_cb_t on_end) {
     return (s_spk && s_mic) ? ESP_OK : ESP_FAIL;
 }
 
-esp_err_t local_player_play(const char *url) {
+esp_err_t local_player_play_at(const char *url, int start_sec, int dur_sec) {
     local_player_stop();
     if (!url || !url[0]) return ESP_ERR_INVALID_ARG;
     strncpy(s_play_url, url, sizeof(s_play_url) - 1);
     s_play_url[sizeof(s_play_url) - 1] = '\0';
+    s_start_sec = start_sec > 0 ? start_sec : 0;
+    s_dur_sec = dur_sec > 0 ? dur_sec : 0;
     s_stop_req = false;
     s_paused = false;
     // Allocate 28KB decoder task stack in 8MB PSRAM; priority 6 (above LVGL) prevents I2S underrun stutter!
@@ -416,6 +450,10 @@ esp_err_t local_player_play(const char *url) {
                  (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
     }
     return (ok == pdPASS) ? ESP_OK : ESP_FAIL;
+}
+
+esp_err_t local_player_play(const char *url) {
+    return local_player_play_at(url, 0, 0);
 }
 
 void local_player_pause(void) {
