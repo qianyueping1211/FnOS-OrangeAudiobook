@@ -40,9 +40,15 @@ static char s_play_url[640] = "";
 static int map_es8311_vol(int vol_0_100) {
     if (vol_0_100 <= 0) return 0;
     if (vol_0_100 > 100) vol_0_100 = 100;
-    // ES8311 DAC into 3.7-4.2V NS4150B + 1W watch speaker clips above ~80;
-    // map UI 1..100% cleanly to distortion-free 48..80 range.
-    return 48 + (vol_0_100 * 32) / 100;
+    // ES8311 DAC is logarithmic: 58..92 gives loud, clear speech while staying below NS4150B clipping
+    return 58 + (vol_0_100 * 34) / 100;
+}
+
+// Soft-knee peak limiter above +/-24000 (~-2.7 dBFS): preserves full speech loudness while preventing 1W speaker clipping
+static inline int16_t soft_limit_sample(int16_t s) {
+    if (s > 24000)  return (int16_t)(24000 + ((s - 24000) >> 2));
+    if (s < -24000) return (int16_t)(-24000 + ((s + 24000) >> 2));
+    return s;
 }
 
 static esp_audio_simple_dec_type_t detect_audio_type(const uint8_t *buf, size_t len) {
@@ -260,12 +266,18 @@ static void player_task(void *arg) {
                 size_t samples = out.decoded_size / sizeof(int16_t);
                 const int16_t *src = (const int16_t *)outbuf;
                 for (size_t i = 0; i < samples; i++) {
-                    stereo_buf[i * 2]     = src[i];
-                    stereo_buf[i * 2 + 1] = src[i];
+                    int16_t s = soft_limit_sample(src[i]);
+                    stereo_buf[i * 2]     = s;
+                    stereo_buf[i * 2 + 1] = s;
                 }
                 esp_codec_dev_write(s_spk, stereo_buf, samples * 2 * sizeof(int16_t));
                 total_samples += (int64_t)samples;
             } else {
+                size_t total_i16 = out.decoded_size / sizeof(int16_t);
+                int16_t *pcm = (int16_t *)outbuf;
+                for (size_t i = 0; i < total_i16; i++) {
+                    pcm[i] = soft_limit_sample(pcm[i]);
+                }
                 esp_codec_dev_write(s_spk, outbuf, out.decoded_size);
                 total_samples += (int64_t)(out.decoded_size / (2 * sizeof(int16_t)));
             }
