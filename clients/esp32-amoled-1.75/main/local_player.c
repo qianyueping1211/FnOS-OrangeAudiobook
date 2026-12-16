@@ -40,8 +40,9 @@ static char s_play_url[640] = "";
 static int map_es8311_vol(int vol_0_100) {
     if (vol_0_100 <= 0) return 0;
     if (vol_0_100 > 100) vol_0_100 = 100;
-    // ES8311 DAC gain is logarithmic; map UI 1..100% to audible 55..100
-    return 55 + (vol_0_100 * 45) / 100;
+    // ES8311 DAC into 3.7-4.2V NS4150B + 1W watch speaker clips above ~80;
+    // map UI 1..100% cleanly to distortion-free 48..80 range.
+    return 48 + (vol_0_100 * 32) / 100;
 }
 
 static esp_audio_simple_dec_type_t detect_audio_type(const uint8_t *buf, size_t len) {
