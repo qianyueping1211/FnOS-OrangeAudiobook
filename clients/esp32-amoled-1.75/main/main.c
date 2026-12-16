@@ -503,6 +503,7 @@ static void app_worker_task(void *arg) {
                 case CMD_VOICE_STOP: {
                     ui_round_set_voice_banner("识别中...");
                     voice_result_t vr;
+                    bool started_new = false;
                     if (voice_search_stop_and_recognize(&vr) == ESP_OK) {
                         char rec_msg[160];
                         snprintf(rec_msg, sizeof(rec_msg), "识别: %.100s", vr.text[0] ? vr.text : vr.search);
@@ -519,6 +520,7 @@ static void app_worker_task(void *arg) {
                             if (strcmp(vr.action, "play") == 0) {
                                 ui_round_show_player();
                                 load_book_and_optionally_play(&s_search_books[0], true);
+                                started_new = true;
                             } else {
                                 ui_round_show_shelf();
                             }
@@ -533,6 +535,10 @@ static void app_worker_task(void *arg) {
                         ui_round_set_voice_banner(NULL);
                         snprintf(s_state.status_text, sizeof(s_state.status_text), "未听清，请重试");
                         ui_round_update_status(&s_state);
+                    }
+                    // If voice search didn't start a new book, resume local playback & reopen ES8311 cleanly
+                    if (!started_new && s_state.output_mode == OUTPUT_LOCAL && s_state.is_playing && local_player_is_active()) {
+                        local_player_resume();
                     }
                     break;
                 }

@@ -29,6 +29,7 @@ static local_player_end_cb_t s_on_end = NULL;
 static volatile bool s_stop_req = false;
 static volatile bool s_paused = false;
 static volatile bool s_playing = false;
+static volatile bool s_need_reopen = false;
 static volatile int  s_volume = 85;
 static volatile int  s_pos_sec = 0;
 
@@ -241,7 +242,7 @@ static void player_task(void *arg) {
         }
 
         if (out.decoded_size > 0 && s_spk) {
-            if (!codec_opened) {
+            if (!codec_opened || s_need_reopen) {
                 esp_audio_simple_dec_info_t info = {0};
                 if (esp_audio_simple_dec_get_info(dec, &info) == ESP_AUDIO_ERR_OK && info.sample_rate > 0) {
                     cur_hz = (int)info.sample_rate;
@@ -258,6 +259,7 @@ static void player_task(void *arg) {
                 esp_codec_dev_set_out_mute(s_spk, false);
                 esp_codec_dev_set_out_vol(s_spk, map_es8311_vol(s_volume));
                 codec_opened = true;
+                s_need_reopen = false;
                 ESP_LOGI(TAG, "Codec open(%d): %s %d Hz, ch=%d -> stereo, vol=%d",
                          (int)oe, esp_audio_simple_dec_get_name(dec_type), cur_hz, cur_ch, (int)s_volume);
             }
@@ -470,5 +472,6 @@ void local_player_mic_clock_acquire(bool enable) {
     } else {
         esp_codec_dev_close(s_spk);
         esp_codec_dev_set_out_mute(s_spk, false);
+        s_need_reopen = true;
     }
 }
