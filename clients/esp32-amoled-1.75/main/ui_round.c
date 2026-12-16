@@ -121,6 +121,8 @@ static lv_obj_t *s_chg_sub     = NULL;
 static int s_cur_vol = 60;
 static int s_cur_bright = 80;
 static int s_cur_sleep = 0;
+static int s_cur_dur_sec = 0;
+static bool s_arc_dragging = false;
 static output_mode_t s_cur_out = OUTPUT_DLNA;
 static int s_active_col = 0;
 static bool s_screen_dimmed = false;
@@ -372,6 +374,33 @@ static void on_cc_reconnect(lv_event_t *e) {
     if (s_cbs.on_toggle_output) s_cbs.on_toggle_output(s_cur_out);
 }
 
+static void on_arc_pressed(lv_event_t *e) {
+    (void)e;
+    s_arc_dragging = true;
+}
+
+static void on_arc_changed(lv_event_t *e) {
+    (void)e;
+    if (!s_arc_prog || !s_lbl_time || s_cur_dur_sec <= 0) return;
+    int val = (int)lv_arc_get_value(s_arc_prog);
+    int target = (int)((int64_t)s_cur_dur_sec * val / 1000);
+    char t1[16], t2[16], tbuf[44];
+    fmt_mmss(target, t1, sizeof(t1));
+    fmt_mmss(s_cur_dur_sec, t2, sizeof(t2));
+    snprintf(tbuf, sizeof(tbuf), "%s  /  %s", t1, t2);
+    lv_label_set_text(s_lbl_time, tbuf);
+}
+
+static void on_arc_released(lv_event_t *e) {
+    (void)e;
+    s_arc_dragging = false;
+    if (!s_arc_prog || s_cur_dur_sec <= 0) return;
+    int pct = (int)lv_arc_get_value(s_arc_prog) / 10;
+    if (pct < 0) pct = 0;
+    if (pct > 99) pct = 99;
+    if (s_cbs.on_seek_percent) s_cbs.on_seek_percent(pct);
+}
+
 // ── Screen 01: 播放表盘 (Apple Watch Now Playing Minimalist) ────────────
 
 static void build_tile_player(lv_obj_t *parent) {
@@ -379,22 +408,30 @@ static void build_tile_player(lv_obj_t *parent) {
     lv_obj_set_style_bg_opa(parent, LV_OPA_COVER, 0);
     lv_obj_remove_flag(parent, LV_OBJ_FLAG_SCROLLABLE);
 
-    // Outer 446x446 thin Apple Watch progress ring (4px)
+    // Outer 444x444 interactive Apple Watch progress ring (ADV_HITTEST: rim drags seek, center still swipes!)
     s_arc_prog = lv_arc_create(parent);
-    lv_obj_set_size(s_arc_prog, 446, 446);
+    lv_obj_set_size(s_arc_prog, 444, 444);
     lv_obj_center(s_arc_prog);
     lv_arc_set_rotation(s_arc_prog, 270);
     lv_arc_set_bg_angles(s_arc_prog, 0, 360);
     lv_arc_set_range(s_arc_prog, 0, 1000);
     lv_arc_set_value(s_arc_prog, 0);
-    lv_obj_remove_flag(s_arc_prog, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_set_style_arc_width(s_arc_prog, 4, LV_PART_MAIN);
+    lv_obj_add_flag(s_arc_prog, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(s_arc_prog, LV_OBJ_FLAG_ADV_HITTEST);
+    lv_obj_remove_flag(s_arc_prog, LV_OBJ_FLAG_GESTURE_BUBBLE);
+    lv_obj_remove_flag(s_arc_prog, LV_OBJ_FLAG_SCROLL_CHAIN_HOR);
+    lv_obj_set_ext_click_area(s_arc_prog, 14);
+    lv_obj_set_style_arc_width(s_arc_prog, 7, LV_PART_MAIN);
     lv_obj_set_style_arc_color(s_arc_prog, C_TRACK, LV_PART_MAIN);
-    lv_obj_set_style_arc_width(s_arc_prog, 4, LV_PART_INDICATOR);
+    lv_obj_set_style_arc_width(s_arc_prog, 7, LV_PART_INDICATOR);
     lv_obj_set_style_arc_color(s_arc_prog, C_ORANGE, LV_PART_INDICATOR);
     lv_obj_set_style_arc_rounded(s_arc_prog, true, LV_PART_INDICATOR);
-    lv_obj_set_style_bg_opa(s_arc_prog, LV_OPA_TRANSP, LV_PART_KNOB);
-    lv_obj_set_style_pad_all(s_arc_prog, 0, LV_PART_KNOB);
+    lv_obj_set_style_bg_color(s_arc_prog, C_WHITE, LV_PART_KNOB);
+    lv_obj_set_style_bg_opa(s_arc_prog, LV_OPA_COVER, LV_PART_KNOB);
+    lv_obj_set_style_pad_all(s_arc_prog, 4, LV_PART_KNOB);
+    lv_obj_add_event_cb(s_arc_prog, on_arc_pressed, LV_EVENT_PRESSED, NULL);
+    lv_obj_add_event_cb(s_arc_prog, on_arc_changed, LV_EVENT_VALUE_CHANGED, NULL);
+    lv_obj_add_event_cb(s_arc_prog, on_arc_released, LV_EVENT_RELEASED, NULL);
 
     // Top minimal floating watchOS status indicator (no chunky box, no duplicate button!)
     s_pill_fav = lv_obj_create(parent);
@@ -1119,16 +1156,19 @@ void ui_round_update_status(const app_status_t *st) {
         lv_label_set_text(s_lbl_chap, st->status_text[0] ? st->status_text : "左滑打开书架");
     }
 
-    char t1[16], t2[16], tbuf[44];
-    fmt_mmss(st->pos_sec, t1, sizeof(t1));
-    fmt_mmss(st->dur_sec, t2, sizeof(t2));
-    snprintf(tbuf, sizeof(tbuf), "%s  /  %s", t1, t2);
-    lv_label_set_text(s_lbl_time, tbuf);
+    s_cur_dur_sec = st->dur_sec;
+    if (!s_arc_dragging) {
+        char t1[16], t2[16], tbuf[44];
+        fmt_mmss(st->pos_sec, t1, sizeof(t1));
+        fmt_mmss(st->dur_sec, t2, sizeof(t2));
+        snprintf(tbuf, sizeof(tbuf), "%s  /  %s", t1, t2);
+        lv_label_set_text(s_lbl_time, tbuf);
 
-    int permille = (st->dur_sec > 0) ? (int)((int64_t)st->pos_sec * 1000 / st->dur_sec) : 0;
-    if (permille < 0) permille = 0;
-    if (permille > 1000) permille = 1000;
-    lv_arc_set_value(s_arc_prog, permille);
+        int permille = (st->dur_sec > 0) ? (int)((int64_t)st->pos_sec * 1000 / st->dur_sec) : 0;
+        if (permille < 0) permille = 0;
+        if (permille > 1000) permille = 1000;
+        lv_arc_set_value(s_arc_prog, permille);
+    }
 
     s_ui_playing = st->is_playing;
     lv_label_set_text(s_lbl_play, st->is_playing ? LV_SYMBOL_PAUSE : LV_SYMBOL_PLAY);
