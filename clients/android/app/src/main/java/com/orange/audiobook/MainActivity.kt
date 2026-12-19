@@ -138,7 +138,10 @@ fun MainTabApp() {
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                CoroutineScope(Dispatchers.Main).launch { SettingsStore.load() }
+                CoroutineScope(Dispatchers.Main).launch {
+                    AuthStore.selectBestRoute()
+                    SettingsStore.load()
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)

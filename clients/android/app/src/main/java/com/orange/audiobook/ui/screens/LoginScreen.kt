@@ -25,6 +25,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.Checkbox
@@ -77,14 +78,16 @@ fun LoginScreen() {
     val p = LocalOrangePalette.current
     val scope = rememberCoroutineScope()
 
-    var server by remember(auth.lastInput) { mutableStateOf(auth.lastInput) }
+    var lanServer by remember(auth.lanInput) { mutableStateOf(auth.lanInput) }
+    var wanServer by remember(auth.wanInput) { mutableStateOf(auth.wanInput) }
     var username by remember(auth.username) { mutableStateOf(auth.username) }
     var password by remember(auth.savedPassword) { mutableStateOf(auth.savedPassword) }
     var rememberPassword by remember(auth.rememberPassword) { mutableStateOf(auth.rememberPassword) }
     var busy by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
-    val canSubmit = server.trim().isNotEmpty() && username.isNotEmpty() && password.isNotEmpty() && !busy
+    val hasAnyServer = lanServer.trim().isNotEmpty() || wanServer.trim().isNotEmpty()
+    val canSubmit = hasAnyServer && username.isNotEmpty() && password.isNotEmpty() && !busy
 
     fun submit() {
         if (!canSubmit) return
@@ -93,7 +96,8 @@ fun LoginScreen() {
         scope.launch {
             try {
                 AuthStore.login(
-                    rawServer = server,
+                    rawLan = lanServer,
+                    rawWan = wanServer,
                     username = username.trim(),
                     password = password,
                     rememberPassword = rememberPassword
@@ -152,16 +156,33 @@ fun LoginScreen() {
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "服务器地址",
+                        text = "内网地址（优先）",
                         color = p.textSecondary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
                     )
                     DSTextField(
-                        value = server,
-                        onValueChange = { server = it },
-                        placeholder = "公网地址，如 nas.example.com:5666",
+                        value = lanServer,
+                        onValueChange = { lanServer = it },
+                        placeholder = "如 192.168.3.11:3000（内网可达时优先走内网）",
                         icon = Icons.Rounded.Dns,
+                        keyboardType = KeyboardType.Uri,
+                        imeAction = ImeAction.Next
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "外网地址（内网不可达时自动切换）",
+                        color = p.textSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    DSTextField(
+                        value = wanServer,
+                        onValueChange = { wanServer = it },
+                        placeholder = "如 nas.example.com:5666（可选）",
+                        icon = Icons.Rounded.Language,
                         keyboardType = KeyboardType.Uri,
                         imeAction = ImeAction.Next
                     )

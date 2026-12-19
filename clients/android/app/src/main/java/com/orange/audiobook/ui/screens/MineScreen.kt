@@ -167,12 +167,13 @@ fun MineScreen(
         }
     }
 
-    val displayServer = remember(auth.server) {
-        runCatching {
+    val displayServer = remember(auth.server, auth.activeRouteLabel) {
+        val clean = runCatching {
             val u = URI(auth.server)
             val port = if (u.port > 0) ":${u.port}" else ""
             "${u.scheme}://${u.host}$port"
         }.getOrDefault(auth.server)
+        if (auth.activeRouteLabel.isNotEmpty()) "[${auth.activeRouteLabel}] $clean" else clean
     }
 
     LaunchedEffect(Unit) {

@@ -95,6 +95,7 @@ object APIClient {
         private set
 
     private lateinit var probeHttp: OkHttpClient
+    private lateinit var fastProbeHttp: OkHttpClient
 
     val json = Json {
         ignoreUnknownKeys = true
@@ -117,6 +118,10 @@ object APIClient {
         probeHttp = okHttp.newBuilder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
+            .build()
+        fastProbeHttp = okHttp.newBuilder()
+            .connectTimeout(3, TimeUnit.SECONDS)
+            .readTimeout(3, TimeUnit.SECONDS)
             .build()
     }
 
@@ -330,14 +335,15 @@ object APIClient {
         return text.lowercase().contains("invalid token")
     }
 
-    suspend fun probe(base: String): ProbeResult = withContext(Dispatchers.IO) {
+    suspend fun probe(base: String, fast: Boolean = false): ProbeResult = withContext(Dispatchers.IO) {
         val url = "$base/api/health"
         if (url.toHttpUrlOrNull() == null) {
             return@withContext ProbeResult(base, ProbeState.Fail("地址格式无效"))
         }
         val req = Request.Builder().url(url).get().build()
+        val client = if (fast) fastProbeHttp else probeHttp
         val resp = try {
-            probeHttp.newCall(req).execute()
+            client.newCall(req).execute()
         } catch (e: Exception) {
             return@withContext ProbeResult(base, ProbeState.Fail("连接失败 ${e.localizedMessage ?: e.javaClass.simpleName}"))
         }
@@ -355,11 +361,11 @@ object APIClient {
         }
     }
 
-    suspend fun resolveBase(raw: String): ResolveResult = coroutineScope {
+    suspend fun resolveBase(raw: String, fast: Boolean = false): ResolveResult = coroutineScope {
         val list = candidates(raw)
         if (list.isEmpty()) return@coroutineScope ResolveResult(null, false, emptyList())
         val results = list.mapIndexed { idx, candidate ->
-            async { idx to probe(candidate) }
+            async { idx to probe(candidate, fast = fast) }
         }.awaitAll().sortedBy { it.first }
 
         for ((_, res) in results) {
