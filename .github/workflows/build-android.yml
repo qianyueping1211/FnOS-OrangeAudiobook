@@ -80,7 +80,7 @@ jobs:
           APK_NAME="OrangeAudiobook-android-v${VERSION}-build-${{ github.run_number }}.apk"
           cp OrangeAudiobook.apk "$APK_NAME"
           NOTES=$(awk -v ver="## [${VERSION}]" '$0 == ver {flag=1; next} /^## \[/ && flag {exit} flag' CHANGELOG.md)
-          BODY=$(printf "%s\n\nAndroid 8.0+ (API 26+) 可直接下载 APK 安装使用。" "$NOTES")
+          BODY=$(printf "%s\n\nAndroid 5.0+ (API 21+) 可直接下载 APK 安装使用。" "$NOTES")
           gh release create "$TAG" "$APK_NAME" \
             --title "$TITLE" \
             --notes "$BODY" \
