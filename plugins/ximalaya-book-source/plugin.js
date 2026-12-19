@@ -273,9 +273,43 @@ export async function list_chapters(input) {
   });
 }
 
+function mimeFromAudioUrl(url) {
+  const lower = trimmed(url).toLowerCase().split("?")[0];
+  if (lower.endsWith(".mp3")) return "audio/mpeg";
+  if (lower.endsWith(".m4a") || lower.endsWith(".mp4") || lower.endsWith(".aac")) return "audio/mp4";
+  return "audio/mp4";
+}
+
+function normalizeHttpsUrl(url) {
+  const value = trimmed(url);
+  if (!value) return "";
+  if (value.startsWith("//")) return "https:" + value;
+  return value.replace(/^http:\/\//i, "https://");
+}
+
 export async function resolve_audio(input) {
   const chapterId = trimmed(input && input.chapter_id).replace(/^xm:/, "");
   if (!chapterId) throw new Error("没有拿到要播放的章节 ID");
+
+  // 优先走移动端公开单集接口（直接返回 HTTPS 免费音频地址，不依赖易报 1001 的 v3/baseInfo）
+  try {
+    const mobile = await getJson(`https://m.ximalaya.com/tracks/${chapterId}.json`);
+    const directUrl = normalizeHttpsUrl(
+      (mobile && (mobile.play_path_64 || mobile.play_path || mobile.play_path_32)) || "",
+    );
+    if (directUrl.startsWith("http")) {
+      return success({
+        type: "proxy",
+        url: directUrl,
+        headers: { Referer: "https://m.ximalaya.com/", "User-Agent": UA },
+        expires_at: null,
+        seekable: true,
+        mime: mimeFromAudioUrl(directUrl),
+      });
+    }
+  } catch (_) {
+    // 移动端单集接口失败时回退到旧版加密播放接口
+  }
 
   const json = await getJson(
     `${WEB}/mobile-playpage/track/v3/baseInfo/${Date.now()}` +
