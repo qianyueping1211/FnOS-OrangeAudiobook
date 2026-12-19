@@ -209,15 +209,12 @@ static void amoled_idle_timer_cb(lv_timer_t *t) {
         lv_obj_add_flag(s_chg_ovl, LV_OBJ_FLAG_HIDDEN);
     }
 
-    // 2. Playing or Paused + idle >= 15s -> Full AMOLED screen-off (0% brightness + black wake shield)
+    // 2. Playing or Paused + idle >= 15s -> Pure-black AMOLED screen-off (OLED pixels draw ~0mA on #000000;
+    //    avoid calling bsp_display_brightness_set(0) which collides with CO5300 QSPI flush -> half-white glitch)
     if (!voice_open && idle_ms >= 15000) {
         if (s_sleep_ovl && lv_obj_has_flag(s_sleep_ovl, LV_OBJ_FLAG_HIDDEN)) {
             lv_obj_remove_flag(s_sleep_ovl, LV_OBJ_FLAG_HIDDEN);
             lv_obj_move_foreground(s_sleep_ovl);
-        }
-        if (!s_screen_dimmed) {
-            s_screen_dimmed = true;
-            bsp_display_brightness_set(0);
         }
         return;
     }
