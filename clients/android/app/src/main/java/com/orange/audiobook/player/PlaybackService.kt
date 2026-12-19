@@ -13,6 +13,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import com.orange.audiobook.MainActivity
 import com.orange.audiobook.data.APIClient
+import java.util.concurrent.TimeUnit
 
 /**
  * 后台音频播放服务（Media3 MediaSessionService）：
@@ -26,7 +27,11 @@ class PlaybackService : MediaSessionService() {
     @OptIn(UnstableApi::class)
     override fun onCreate() {
         super.onCreate()
-        val dataSourceFactory = OkHttpDataSource.Factory(APIClient.okHttp)
+        val streamClient = APIClient.okHttp.newBuilder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(90, TimeUnit.SECONDS)
+            .build()
+        val dataSourceFactory = OkHttpDataSource.Factory(streamClient)
         val audioAttributes = AudioAttributes.Builder()
             .setUsage(C.USAGE_MEDIA)
             .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)

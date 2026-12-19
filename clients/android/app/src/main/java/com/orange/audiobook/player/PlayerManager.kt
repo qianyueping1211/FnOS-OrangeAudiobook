@@ -8,8 +8,10 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import org.json.JSONObject
 import com.google.common.util.concurrent.ListenableFuture
 import com.orange.audiobook.data.APIClient
 import com.orange.audiobook.data.Book
@@ -146,15 +148,37 @@ object PlayerManager {
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                val detail = formatPlaybackError(error)
                 _state.update {
                     it.copy(
                         isBuffering = false,
                         isPlaying = false,
-                        errorText = error.localizedMessage ?: "播放失败"
+                        errorText = detail
                     )
                 }
             }
         })
+    }
+
+    private fun formatPlaybackError(error: PlaybackException): String {
+        val cause = error.cause
+        if (cause is HttpDataSource.InvalidResponseCodeException) {
+            val bodyText = runCatching { cause.responseBody.decodeToString() }.getOrDefault("")
+            val serverMsg = runCatching {
+                val obj = JSONObject(bodyText)
+                val e = obj.opt("error")
+                when {
+                    e is String && e.isNotBlank() -> e
+                    e is JSONObject && e.optString("message").isNotBlank() -> e.optString("message")
+                    obj.optString("message").isNotBlank() -> obj.optString("message")
+                    else -> ""
+                }
+            }.getOrDefault("")
+            val snippet = serverMsg.ifBlank { bodyText.trim().take(120) }
+            return if (snippet.isNotBlank()) "播放失败 (HTTP ${cause.responseCode})：$snippet"
+            else "播放失败 (HTTP ${cause.responseCode})"
+        }
+        return error.localizedMessage ?: "播放失败"
     }
 
     private fun startTicker() {
@@ -270,7 +294,10 @@ object PlayerManager {
         preloadJob?.cancel()
         preloadedChapterId = null
         loadJob = scope.launch {
-            if (book.libraryType == "source") {
+            if (SettingsStore.state.value.sourceLibraryIds.isEmpty()) {
+                SettingsStore.loadSourceLibraries()
+            }
+            if (SettingsStore.state.value.isOnline(book.libraryType, book.libraryId)) {
                 prepareChapter(ch.id)
             }
             if (!isActive) return@launch
@@ -453,7 +480,7 @@ object PlayerManager {
         preloadedChapterId = nextChapter.id
         preloadJob?.cancel()
         preloadJob = scope.launch {
-            if (book.libraryType == "source") {
+            if (SettingsStore.state.value.isOnline(book.libraryType, book.libraryId)) {
                 prepareChapter(nextChapter.id)
             }
         }
