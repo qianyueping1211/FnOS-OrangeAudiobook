@@ -345,8 +345,10 @@ static void player_task(void *arg) {
     }
 
     s_playing = true;
-    s_pos_sec = base_pos_sec;
+    int target_skip_sec = (base_pos_sec == 0 && s_start_sec > 3) ? s_start_sec : 0;
+    s_pos_sec = (base_pos_sec > 0) ? base_pos_sec : target_skip_sec;
     bool codec_opened = false;
+    bool info_loaded = false;
     int64_t total_samples = 0;
     int cur_hz = 44100;
     int cur_ch = 2;
@@ -437,12 +439,25 @@ static void player_task(void *arg) {
 
         if (out.decoded_size > 0 && s_spk) {
             zero_decode_streak = 0;
-            if (!codec_opened || s_need_reopen) {
+            if (!info_loaded) {
                 esp_audio_simple_dec_info_t info = {0};
                 if (esp_audio_simple_dec_get_info(dec, &info) == ESP_AUDIO_ERR_OK && info.sample_rate > 0) {
                     cur_hz = (int)info.sample_rate;
                     cur_ch = info.channel > 0 ? (int)info.channel : 2;
                 }
+                info_loaded = true;
+            }
+            size_t frame_samples = (cur_ch == 1)
+                ? (out.decoded_size / sizeof(int16_t))
+                : (out.decoded_size / (2 * sizeof(int16_t)));
+
+            // Fast-forward skip for container formats (M4A/FLAC/OGG) where HTTP Range seek isn't possible
+            if (target_skip_sec > 0 && total_samples + (int64_t)frame_samples < (int64_t)target_skip_sec * cur_hz) {
+                total_samples += (int64_t)frame_samples;
+                continue;
+            }
+
+            if (!codec_opened || s_need_reopen) {
                 esp_codec_dev_sample_info_t fs = {
                     .bits_per_sample = 16,
                     .channel = 2,
@@ -455,20 +470,19 @@ static void player_task(void *arg) {
                 esp_codec_dev_set_out_vol(s_spk, map_es8311_vol(s_volume));
                 codec_opened = true;
                 s_need_reopen = false;
-                ESP_LOGI(TAG, "Codec open(%d): %s %d Hz, ch=%d -> stereo, vol=%d",
-                         (int)oe, esp_audio_simple_dec_get_name(dec_type), cur_hz, cur_ch, (int)s_volume);
+                ESP_LOGI(TAG, "Codec open(%d): %s %d Hz, ch=%d -> stereo, vol=%d (skip=%ds)",
+                         (int)oe, esp_audio_simple_dec_get_name(dec_type), cur_hz, cur_ch, (int)s_volume, target_skip_sec);
             }
 
             if (cur_ch == 1) {
-                size_t samples = out.decoded_size / sizeof(int16_t);
                 const int16_t *src = (const int16_t *)outbuf;
-                for (size_t i = 0; i < samples; i++) {
+                for (size_t i = 0; i < frame_samples; i++) {
                     int16_t s = soft_limit_sample(src[i]);
                     stereo_buf[i * 2]     = s;
                     stereo_buf[i * 2 + 1] = s;
                 }
-                esp_codec_dev_write(s_spk, stereo_buf, samples * 2 * sizeof(int16_t));
-                total_samples += (int64_t)samples;
+                esp_codec_dev_write(s_spk, stereo_buf, frame_samples * 2 * sizeof(int16_t));
+                total_samples += (int64_t)frame_samples;
             } else {
                 size_t total_i16 = out.decoded_size / sizeof(int16_t);
                 int16_t *pcm = (int16_t *)outbuf;
@@ -476,7 +490,7 @@ static void player_task(void *arg) {
                     pcm[i] = soft_limit_sample(pcm[i]);
                 }
                 esp_codec_dev_write(s_spk, outbuf, out.decoded_size);
-                total_samples += (int64_t)(out.decoded_size / (2 * sizeof(int16_t)));
+                total_samples += (int64_t)frame_samples;
             }
             s_pos_sec = base_pos_sec + (int)(total_samples / cur_hz);
         } else {
