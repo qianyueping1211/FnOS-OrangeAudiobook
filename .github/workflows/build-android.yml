@@ -1,0 +1,87 @@
+name: Build Android APK
+
+# Android 客户端的打包流程，和 fnOS 安装包 / iOS / 鸿蒙打包互不影响：
+# 只在 clients/android/ 目录变化时触发，发布的 Release 标签为 android-v<版本>-build-<流水号>，且不会成为「最新版本」。
+
+on:
+  push:
+    branches: [main, android-dev]
+    paths:
+      - 'clients/android/**'
+      - '.github/workflows/build-android.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: clients/android
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Prepare signing keystore (optional)
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_B64" ]; then
+            KS_PATH="$RUNNER_TEMP/orange-release.jks"
+            printf '%s' "$ANDROID_KEYSTORE_B64" | base64 -d > "$KS_PATH"
+            echo "ANDROID_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
+            echo "CUSTOM_SIGNED=true" >> "$GITHUB_ENV"
+          else
+            echo "CUSTOM_SIGNED=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Release APK
+        env:
+          ANDROID_STORE_PASS: ${{ secrets.ANDROID_STORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          gradle assembleRelease --no-daemon --stacktrace
+          APK=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          test -n "$APK"
+          cp "$APK" OrangeAudiobook.apk
+          ls -lh OrangeAudiobook.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OrangeAudiobook-android-apk
+          path: clients/android/OrangeAudiobook.apk
+          retention-days: 14
+
+      - name: Release
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION=$(grep -m1 'versionName' app/build.gradle.kts | sed -E 's/.*"([^"]+)".*/\1/')
+          TAG="android-v${VERSION}-build-${{ github.run_number }}"
+          TITLE="橙子听书 Android v${VERSION} (build ${{ github.run_number }})"
+          APK_NAME="OrangeAudiobook-android-v${VERSION}-build-${{ github.run_number }}.apk"
+          cp OrangeAudiobook.apk "$APK_NAME"
+          NOTES=$(awk -v ver="## [${VERSION}]" '$0 == ver {flag=1; next} /^## \[/ && flag {exit} flag' CHANGELOG.md)
+          BODY=$(printf "%s\n\nAndroid 8.0+ (API 26+) 可直接下载 APK 安装使用。" "$NOTES")
+          gh release create "$TAG" "$APK_NAME" \
+            --title "$TITLE" \
+            --notes "$BODY" \
+            --latest=false
