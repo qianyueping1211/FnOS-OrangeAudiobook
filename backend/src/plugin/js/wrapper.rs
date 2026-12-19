@@ -16,6 +16,10 @@ enum JsCommand {
         context: PluginContext,
         resp: oneshot::Sender<Result<()>>,
     },
+    ApplyConfig {
+        context: PluginContext,
+        resp: oneshot::Sender<Result<()>>,
+    },
     Shutdown {
         resp: oneshot::Sender<Result<()>>,
     },
@@ -191,6 +195,22 @@ impl JavaScriptPluginWrapper {
 
                                     let result = executor
                                         .initialize(config, data_dir)
+                                        .await
+                                        .map_err(js_execution_error);
+
+                                    if executor.is_unavailable() {
+                                        rx.close();
+                                        let _ = resp.send(result);
+                                        break;
+                                    }
+                                    let _ = resp.send(result);
+                                }
+                                JsCommand::ApplyConfig { context, resp } => {
+                                    let config = context.config.clone();
+                                    let data_dir = context.data_dir.clone();
+
+                                    let result = executor
+                                        .apply_config(config, data_dir)
                                         .await
                                         .map_err(js_execution_error);
 
@@ -408,6 +428,34 @@ impl Plugin for JavaScriptPluginWrapper {
             Err(_) => Err(TingError::plugin_execution(
                 PluginErrorKind::Communication,
                 "shutdown::plugin_execution",
+                "Channel closed".to_string(),
+            )),
+        }
+    }
+
+    async fn apply_config(&self, context: &PluginContext) -> Result<bool> {
+        let (resp_tx, resp_rx) = oneshot::channel();
+
+        self.tx
+            .send(JsCommand::ApplyConfig {
+                context: context.clone(),
+                resp: resp_tx,
+            })
+            .await
+            .map_err(|e| {
+                TingError::plugin_execution(
+                    PluginErrorKind::Communication,
+                    "apply_config::plugin_execution",
+                    format!("Failed to send apply_config command: {}", e),
+                )
+            })?;
+
+        match resp_rx.await {
+            Ok(Ok(())) => Ok(true),
+            Ok(Err(e)) => Err(e),
+            Err(_) => Err(TingError::plugin_execution(
+                PluginErrorKind::Communication,
+                "apply_config::plugin_execution",
                 "Channel closed".to_string(),
             )),
         }

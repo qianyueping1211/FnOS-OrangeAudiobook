@@ -244,6 +244,45 @@ impl JavaScriptPluginExecutor {
         Ok(())
     }
 
+    /// Update plugin configuration in-place inside the existing V8 isolate without recreating it.
+    pub async fn apply_config(&mut self, config: Value, data_dir: PathBuf) -> Result<()> {
+        info!(
+            "Updating JavaScript plugin config in-place: {}",
+            self.metadata.name
+        );
+
+        self.runtime.execute_script(
+            r#"
+            globalThis.__ting_apply_config = async function(context) {
+            globalThis.Ting = globalThis.Ting || {};
+            globalThis.Ting.config = context.config || {};
+            globalThis.Ting.dataDir = context.data_dir || null;
+            if (typeof initialize === 'function') {
+                await initialize(context);
+            }
+            return null;
+            };
+            "#,
+        )?;
+        self.runtime
+            .call_function::<_, Value>(
+                "__ting_apply_config",
+                serde_json::json!({
+                    "config": config,
+                    "data_dir": data_dir.to_string_lossy(),
+                }),
+                &Default::default(),
+            )
+            .await?;
+        self.initialized = true;
+
+        info!(
+            "JavaScript plugin config updated in-place: {}",
+            self.metadata.name
+        );
+        Ok(())
+    }
+
     /// Shutdown the plugin
     pub async fn shutdown(&mut self) -> Result<()> {
         if !self.initialized {

@@ -38,6 +38,11 @@ pub trait Plugin: Send + Sync {
     }
     async fn initialize(&self, context: &PluginContext) -> Result<()>;
     async fn shutdown(&self) -> Result<()>;
+    /// Apply updated plugin configuration in-place without recreating the runtime.
+    /// Returns `Ok(true)` if applied in-place, or `Ok(false)` if the caller should fall back to a full reload.
+    async fn apply_config(&self, _context: &PluginContext) -> Result<bool> {
+        Ok(false)
+    }
     /// Runtime adapter entry point. Capability validation happens in Manager.
     async fn invoke(
         &self,

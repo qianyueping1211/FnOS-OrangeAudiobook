@@ -241,6 +241,32 @@ impl PluginManager {
         }
     }
 
+    /// Apply updated plugin configuration to a running plugin.
+    /// For JS plugins this updates `Ting.config` in-place inside the existing V8 isolate
+    /// without tearing down or spawning a second V8 runtime. Other runtimes fall back to `reload_plugin`.
+    pub async fn apply_plugin_config(&self, plugin_id: &PluginId) -> Result<()> {
+        let (metadata, instance) = {
+            let registry = self.registry.read().await;
+            let entry = registry.get(plugin_id).ok_or_else(|| {
+                TingError::plugin_not_found(
+                    LookupErrorKind::Plugin,
+                    "apply_plugin_config::plugin_not_found",
+                    plugin_id.clone(),
+                )
+            })?;
+            (entry.metadata.clone(), entry.instance.clone())
+        };
+
+        if instance.is_available() {
+            let context = self.create_plugin_context(&metadata)?;
+            if instance.apply_config(&context).await? {
+                return Ok(());
+            }
+        }
+
+        self.reload_plugin(plugin_id).await
+    }
+
     pub async fn reload_plugin(&self, id: &PluginId) -> Result<()> {
         tracing::info!(
             plugin_id = %id,

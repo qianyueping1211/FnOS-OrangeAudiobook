@@ -242,7 +242,7 @@ pub async fn update_plugin_config(
         .config_manager
         .merge_preserved_sensitive_fields(&id, req.config)?;
     state.config_manager.update_config(&id, config)?;
-    state.plugin_manager.reload_plugin(&id).await?;
+    state.plugin_manager.apply_plugin_config(&id).await?;
 
     Ok(Json(UpdatePluginConfigResponse {
         message: format!("Plugin {} configuration updated successfully", id),
@@ -310,7 +310,7 @@ pub async fn test_plugin_source(
             .config_manager
             .merge_preserved_sensitive_fields(&id, raw_config)?;
         state.config_manager.update_config(&id, merged)?;
-        state.plugin_manager.reload_plugin(&id).await?;
+        state.plugin_manager.apply_plugin_config(&id).await?;
     }
 
     let mut checks = Vec::new();
