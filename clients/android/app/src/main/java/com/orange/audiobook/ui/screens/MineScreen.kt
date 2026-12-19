@@ -31,11 +31,14 @@ import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.PlayCircleFilled
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -47,6 +50,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -56,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -64,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import com.orange.audiobook.BuildConfig
 import com.orange.audiobook.data.APIClient
 import com.orange.audiobook.data.ActivityBook
+import com.orange.audiobook.data.AppUpdater
 import com.orange.audiobook.data.AuthStore
 import com.orange.audiobook.data.Book
 import com.orange.audiobook.data.BookmarkItem
@@ -72,8 +78,10 @@ import com.orange.audiobook.data.PageResponse
 import com.orange.audiobook.data.Prefs
 import com.orange.audiobook.data.RecentItem
 import com.orange.audiobook.data.SettingsStore
+import com.orange.audiobook.data.UpdateReleaseInfo
 import com.orange.audiobook.data.formatTime
 import com.orange.audiobook.player.PlayerManager
+import java.io.File
 import com.orange.audiobook.ui.components.BookRowContent
 import com.orange.audiobook.ui.components.CoverView
 import com.orange.audiobook.ui.components.ErrorBanner
@@ -97,9 +105,67 @@ fun MineScreen(
 ) {
     val auth by AuthStore.state.collectAsState()
     val p = LocalOrangePalette.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var summary by remember { mutableStateOf<HistorySummary?>(null) }
     var favCount by remember { mutableStateOf<Int?>(null) }
     var confirmLogout by remember { mutableStateOf(false) }
+
+    // 应用内更新状态
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var updateInfo by remember { mutableStateOf<UpdateReleaseInfo?>(null) }
+    var updateError by remember { mutableStateOf<String?>(null) }
+    var downloadingUpdate by remember { mutableStateOf(false) }
+    var downloadedBytes by remember { mutableLongStateOf(0L) }
+    var totalBytes by remember { mutableLongStateOf(0L) }
+    var downloadedFile by remember { mutableStateOf<File?>(null) }
+    var installHint by remember { mutableStateOf<String?>(null) }
+
+    fun startCheckUpdate() {
+        showUpdateDialog = true
+        checkingUpdate = true
+        updateError = null
+        updateInfo = null
+        downloadedFile = null
+        installHint = null
+        scope.launch {
+            try {
+                updateInfo = AppUpdater.checkLatest()
+            } catch (e: Exception) {
+                updateError = e.localizedMessage ?: "检查更新失败"
+            } finally {
+                checkingUpdate = false
+            }
+        }
+    }
+
+    fun startDownloadUpdate(info: UpdateReleaseInfo) {
+        downloadingUpdate = true
+        updateError = null
+        downloadedBytes = 0L
+        totalBytes = info.apkSize
+        installHint = null
+        scope.launch {
+            try {
+                val file = AppUpdater.downloadApk(context, info) { dl, tot ->
+                    downloadedBytes = dl
+                    if (tot > 0) totalBytes = tot
+                }
+                downloadedFile = file
+                val started = AppUpdater.installApk(context, file)
+                installHint = if (started) {
+                    "已下载完成，正在调起系统安装器…"
+                } else {
+                    "请在系统设置中允许「橙子听书」安装未知应用，返回后点击「安装」继续。"
+                }
+            } catch (e: Exception) {
+                updateError = e.localizedMessage ?: "下载更新失败"
+            } finally {
+                downloadingUpdate = false
+            }
+        }
+    }
 
     val displayServer = remember(auth.server) {
         runCatching {
@@ -190,8 +256,21 @@ fun MineScreen(
                 ) {
                     Text("App 版本", color = p.textPrimary, fontSize = 15.sp)
                     Spacer(Modifier.weight(1f))
-                    Text(BuildConfig.VERSION_NAME, color = p.textSecondary, fontSize = 12.sp)
+                    val verLabel = if (BuildConfig.BUILD_NUMBER > 0) {
+                        "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.BUILD_NUMBER})"
+                    } else {
+                        "v${BuildConfig.VERSION_NAME}"
+                    }
+                    Text(verLabel, color = p.textSecondary, fontSize = 12.sp)
                 }
+                HairlineDivider(16.dp)
+                MineMenuRow(
+                    icon = Icons.Rounded.SystemUpdate,
+                    color = OrangeColors.Accent,
+                    title = "检查更新",
+                    sub = "自动经 NAS 代理 (${AppUpdater.PROXY_HOST}:${AppUpdater.PROXY_PORT}) 获取最新版本",
+                    onClick = { startCheckUpdate() }
+                )
             }
 
             // 退出登录
@@ -221,6 +300,117 @@ fun MineScreen(
                 }
             },
             dismissButton = { TextButton(onClick = { confirmLogout = false }) { Text("取消") } }
+        )
+    }
+
+    if (showUpdateDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!downloadingUpdate) showUpdateDialog = false },
+            title = {
+                val title = when {
+                    checkingUpdate -> "检查更新"
+                    downloadingUpdate -> "正在下载更新"
+                    downloadedFile != null -> "下载完成"
+                    updateError != null -> "更新失败"
+                    updateInfo?.isNewer == true -> "发现新版本 v${updateInfo!!.version}"
+                    else -> "已是最新版本"
+                }
+                Text(title)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    when {
+                        checkingUpdate -> {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                CircularProgressIndicator(color = OrangeColors.Accent, strokeWidth = 2.dp, modifier = Modifier.size(20.dp))
+                                Text("正在通过 ${AppUpdater.PROXY_HOST}:${AppUpdater.PROXY_PORT} 检测 GitHub 版本…", fontSize = 13.sp)
+                            }
+                        }
+                        downloadingUpdate -> {
+                            val pct = if (totalBytes > 0) (downloadedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
+                            val dlMb = downloadedBytes / (1024f * 1024f)
+                            val totMb = totalBytes / (1024f * 1024f)
+                            Text(
+                                text = if (totalBytes > 0) String.format("已下载 %.1f MB / %.1f MB (%d%%)", dlMb, totMb, (pct * 100).toInt())
+                                else String.format("已下载 %.1f MB…", dlMb),
+                                fontSize = 13.sp
+                            )
+                            if (totalBytes > 0) {
+                                LinearProgressIndicator(
+                                    progress = { pct },
+                                    color = OrangeColors.Accent,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            } else {
+                                LinearProgressIndicator(color = OrangeColors.Accent, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                        downloadedFile != null -> {
+                            Text(installHint ?: "安装包已就绪，点击下方按钮立即安装。", fontSize = 13.sp)
+                        }
+                        updateError != null -> {
+                            Text(updateError!!, color = p.danger, fontSize = 13.sp)
+                        }
+                        updateInfo != null -> {
+                            val info = updateInfo!!
+                            val route = if (info.usedProxy) "NAS 代理 ${AppUpdater.PROXY_HOST}:${AppUpdater.PROXY_PORT}" else "直连"
+                            if (info.isNewer) {
+                                val sizeMb = info.apkSize / (1024f * 1024f)
+                                Text(
+                                    text = "版本：${info.tagName}（${String.format("%.1f MB", sizeMb)} · $route）",
+                                    color = OrangeColors.Accent,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                if (info.notes.isNotBlank()) {
+                                    Text(
+                                        text = info.notes,
+                                        fontSize = 13.sp,
+                                        modifier = Modifier.verticalScroll(rememberScrollState())
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "当前已是最新版本 v${BuildConfig.VERSION_NAME}（线上最新：${info.tagName} · 通道：$route）。",
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                when {
+                    downloadingUpdate -> {}
+                    downloadedFile != null -> {
+                        TextButton(onClick = {
+                            downloadedFile?.let { file ->
+                                val started = AppUpdater.installApk(context, file)
+                                if (started) showUpdateDialog = false
+                            }
+                        }) { Text("立即安装", color = OrangeColors.Accent, fontWeight = FontWeight.SemiBold) }
+                    }
+                    updateError != null -> {
+                        TextButton(onClick = { startCheckUpdate() }) { Text("重试", color = OrangeColors.Accent) }
+                    }
+                    updateInfo?.isNewer == true -> {
+                        TextButton(onClick = { startDownloadUpdate(updateInfo!!) }) {
+                            Text("立即更新", color = OrangeColors.Accent, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                    !checkingUpdate -> {
+                        TextButton(onClick = { showUpdateDialog = false }) { Text("好", color = OrangeColors.Accent) }
+                    }
+                }
+            },
+            dismissButton = {
+                if (!downloadingUpdate && (updateInfo?.isNewer == true || updateError != null || downloadedFile != null || checkingUpdate)) {
+                    TextButton(onClick = { showUpdateDialog = false }) { Text("关闭") }
+                }
+            }
         )
     }
 }

@@ -13,8 +13,11 @@ android {
         applicationId = "com.orange.audiobook"
         minSdk = 21
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
+
+        val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+        buildConfigField("int", "BUILD_NUMBER", runNumber.toString())
 
         vectorDrawables {
             useSupportLibrary = true
