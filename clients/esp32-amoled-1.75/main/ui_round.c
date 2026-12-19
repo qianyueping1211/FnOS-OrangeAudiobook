@@ -117,6 +117,7 @@ static lv_obj_t *s_chg_ovl     = NULL;
 static lv_obj_t *s_chg_arc     = NULL;
 static lv_obj_t *s_chg_pct     = NULL;
 static lv_obj_t *s_chg_sub     = NULL;
+static lv_obj_t *s_sleep_ovl   = NULL;
 
 static int s_cur_vol = 60;
 static int s_cur_bright = 80;
@@ -172,6 +173,7 @@ static void refresh_chg_overlay_visuals(void) {
 static void on_chg_ovl_wake(lv_event_t *e) {
     (void)e;
     if (s_chg_ovl) lv_obj_add_flag(s_chg_ovl, LV_OBJ_FLAG_HIDDEN);
+    if (s_sleep_ovl) lv_obj_add_flag(s_sleep_ovl, LV_OBJ_FLAG_HIDDEN);
     if (s_screen_dimmed) {
         s_screen_dimmed = false;
         bsp_display_brightness_set(s_cur_bright);
@@ -185,8 +187,11 @@ static void amoled_idle_timer_cb(lv_timer_t *t) {
     bool voice_open = (s_voice_ovl && !lv_obj_has_flag(s_voice_ovl, LV_OBJ_FLAG_HIDDEN));
     bool chg_idle = s_bat_charging && !s_ui_playing && !voice_open;
 
-    // Charging + not playing + idle >= 15s -> Apple Watch Nightstand Charging Lock Screen
+    // 1. Charging + not playing + idle >= 15s -> Apple Watch Nightstand Charging Lock Screen
     if (chg_idle && idle_ms >= 15000) {
+        if (s_sleep_ovl && !lv_obj_has_flag(s_sleep_ovl, LV_OBJ_FLAG_HIDDEN)) {
+            lv_obj_add_flag(s_sleep_ovl, LV_OBJ_FLAG_HIDDEN);
+        }
         if (s_chg_ovl && lv_obj_has_flag(s_chg_ovl, LV_OBJ_FLAG_HIDDEN)) {
             refresh_chg_overlay_visuals();
             lv_obj_remove_flag(s_chg_ovl, LV_OBJ_FLAG_HIDDEN);
@@ -204,14 +209,25 @@ static void amoled_idle_timer_cb(lv_timer_t *t) {
         lv_obj_add_flag(s_chg_ovl, LV_OBJ_FLAG_HIDDEN);
     }
 
-    if (voice_open || idle_ms < 30000) {
-        if (s_screen_dimmed) {
-            s_screen_dimmed = false;
-            bsp_display_brightness_set(s_cur_bright);
+    // 2. Playing or Paused + idle >= 15s -> Full AMOLED screen-off (0% brightness + black wake shield)
+    if (!voice_open && idle_ms >= 15000) {
+        if (s_sleep_ovl && lv_obj_has_flag(s_sleep_ovl, LV_OBJ_FLAG_HIDDEN)) {
+            lv_obj_remove_flag(s_sleep_ovl, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_move_foreground(s_sleep_ovl);
         }
-    } else if (!s_screen_dimmed) {
-        s_screen_dimmed = true;
-        bsp_display_brightness_set(10);
+        if (!s_screen_dimmed) {
+            s_screen_dimmed = true;
+            bsp_display_brightness_set(0);
+        }
+        return;
+    }
+
+    if (s_sleep_ovl && !lv_obj_has_flag(s_sleep_ovl, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_add_flag(s_sleep_ovl, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (s_screen_dimmed) {
+        s_screen_dimmed = false;
+        bsp_display_brightness_set(s_cur_bright);
     }
 }
 
@@ -526,23 +542,25 @@ static void build_tile_player(lv_obj_t *parent) {
     lv_label_set_text(ln, LV_SYMBOL_NEXT);
     lv_obj_center(ln);
 
-    // Bottom sleek obsidian pills: 章节 + 收藏
+    // Bottom sleek obsidian pills: 章节 + 收藏 (enlarged 124x50 + ext_click_area for effortless thumb taps)
     lv_obj_t *b_chap = lv_button_create(parent);
-    style_flat_btn(b_chap, C_CARD, 104, 40, 20);
-    lv_obj_align(b_chap, LV_ALIGN_TOP_MID, -60, 354);
+    style_flat_btn(b_chap, C_CARD, 124, 50, 25);
+    lv_obj_align(b_chap, LV_ALIGN_TOP_MID, -68, 346);
+    lv_obj_set_ext_click_area(b_chap, 10);
     lv_obj_add_event_cb(b_chap, on_open_chapters, LV_EVENT_CLICKED, NULL);
     lv_obj_t *lch = lv_label_create(b_chap);
-    lv_obj_set_style_text_font(lch, fsm(), 0);
+    lv_obj_set_style_text_font(lch, fmd(), 0);
     lv_obj_set_style_text_color(lch, C_WHITE, 0);
     lv_label_set_text(lch, "章节");
     lv_obj_center(lch);
 
     s_btn_fav = lv_button_create(parent);
-    style_flat_btn(s_btn_fav, C_CARD, 104, 40, 20);
-    lv_obj_align(s_btn_fav, LV_ALIGN_TOP_MID, 60, 354);
+    style_flat_btn(s_btn_fav, C_CARD, 124, 50, 25);
+    lv_obj_align(s_btn_fav, LV_ALIGN_TOP_MID, 68, 346);
+    lv_obj_set_ext_click_area(s_btn_fav, 10);
     lv_obj_add_event_cb(s_btn_fav, on_fav_toggle, LV_EVENT_CLICKED, NULL);
     s_lbl_vol_p = lv_label_create(s_btn_fav);
-    lv_obj_set_style_text_font(s_lbl_vol_p, fsm(), 0);
+    lv_obj_set_style_text_font(s_lbl_vol_p, fmd(), 0);
     lv_obj_set_style_text_color(s_lbl_vol_p, C_WHITE, 0);
     lv_label_set_text(s_lbl_vol_p, "收藏");
     lv_obj_center(s_lbl_vol_p);
@@ -624,19 +642,20 @@ static void build_tile_playlists(lv_obj_t *parent) {
     lv_obj_align(s_pl_sub, LV_ALIGN_TOP_MID, 0, 56);
 
     s_pl_back = lv_button_create(parent);
-    style_flat_btn(s_pl_back, C_ORANGE_BG, 118, 30, 15);
+    style_flat_btn(s_pl_back, C_ORANGE_BG, 168, 44, 22);
     lv_obj_align(s_pl_back, LV_ALIGN_TOP_MID, 0, 54);
+    lv_obj_set_ext_click_area(s_pl_back, 10);
     lv_obj_add_event_cb(s_pl_back, on_pl_back_click, LV_EVENT_CLICKED, NULL);
     lv_obj_add_flag(s_pl_back, LV_OBJ_FLAG_HIDDEN);
     lv_obj_t *lb = lv_label_create(s_pl_back);
-    lv_obj_set_style_text_font(lb, fxs(), 0);
+    lv_obj_set_style_text_font(lb, fsm(), 0);
     lv_obj_set_style_text_color(lb, C_ORANGE, 0);
     lv_label_set_text(lb, "返回书单");
     lv_obj_center(lb);
 
     s_pl_list = lv_obj_create(parent);
-    lv_obj_set_size(s_pl_list, 340, 324);
-    lv_obj_align(s_pl_list, LV_ALIGN_TOP_MID, 0, 90);
+    lv_obj_set_size(s_pl_list, 340, 310);
+    lv_obj_align(s_pl_list, LV_ALIGN_TOP_MID, 0, 104);
     lv_obj_set_scroll_dir(s_pl_list, LV_DIR_VER);
     lv_obj_add_flag(s_pl_list, LV_OBJ_FLAG_SCROLL_CHAIN_HOR);
     lv_obj_set_scrollbar_mode(s_pl_list, LV_SCROLLBAR_MODE_OFF);
@@ -859,7 +878,7 @@ static void build_chapter_overlay(lv_obj_t *parent) {
     lv_obj_align(s_chap_title, LV_ALIGN_TOP_MID, 0, 30);
 
     s_chap_list = lv_obj_create(s_chap_ovl);
-    lv_obj_set_size(s_chap_list, 340, 304);
+    lv_obj_set_size(s_chap_list, 340, 290);
     lv_obj_align(s_chap_list, LV_ALIGN_TOP_MID, 0, 68);
     lv_obj_set_scroll_dir(s_chap_list, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(s_chap_list, LV_SCROLLBAR_MODE_OFF);
@@ -872,13 +891,14 @@ static void build_chapter_overlay(lv_obj_t *parent) {
     lv_obj_set_style_pad_bottom(s_chap_list, 44, 0);
 
     lv_obj_t *b_cls = lv_button_create(s_chap_ovl);
-    style_flat_btn(b_cls, C_CARD, 116, 38, 19);
+    style_flat_btn(b_cls, C_CARD, 176, 50, 25);
     lv_obj_align(b_cls, LV_ALIGN_BOTTOM_MID, 0, -24);
+    lv_obj_set_ext_click_area(b_cls, 12);
     lv_obj_add_event_cb(b_cls, on_close_chapters, LV_EVENT_CLICKED, NULL);
     lv_obj_t *lc = lv_label_create(b_cls);
-    lv_obj_set_style_text_font(lc, fsm(), 0);
+    lv_obj_set_style_text_font(lc, fmd(), 0);
     lv_obj_set_style_text_color(lc, C_ORANGE, 0);
-    lv_label_set_text(lc, "关闭");
+    lv_label_set_text(lc, "返回");
     lv_obj_center(lc);
 }
 
@@ -1040,6 +1060,19 @@ static void build_charging_overlay(lv_obj_t *parent) {
     lv_label_set_text(hint, "轻触屏幕唤醒");
     lv_obj_align(hint, LV_ALIGN_BOTTOM_MID, 0, -48);
     lv_obj_remove_flag(hint, LV_OBJ_FLAG_CLICKABLE);
+
+    // Pure-black screen-off wake shield (absorbs first tap so waking never hits buttons underneath)
+    s_sleep_ovl = lv_obj_create(parent);
+    lv_obj_set_size(s_sleep_ovl, 466, 466);
+    lv_obj_center(s_sleep_ovl);
+    lv_obj_set_style_bg_color(s_sleep_ovl, C_BG, 0);
+    lv_obj_set_style_bg_opa(s_sleep_ovl, LV_OPA_COVER, 0);
+    lv_obj_set_style_border_width(s_sleep_ovl, 0, 0);
+    lv_obj_set_style_pad_all(s_sleep_ovl, 0, 0);
+    lv_obj_remove_flag(s_sleep_ovl, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(s_sleep_ovl, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(s_sleep_ovl, on_chg_ovl_wake, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_flag(s_sleep_ovl, LV_OBJ_FLAG_HIDDEN);
 }
 
 // ── Public API ──────────────────────────────────────────────────────────
@@ -1541,6 +1574,9 @@ void ui_round_notify_activity(void) {
     lv_display_trigger_activity(NULL);
     if (s_chg_ovl && !lv_obj_has_flag(s_chg_ovl, LV_OBJ_FLAG_HIDDEN)) {
         lv_obj_add_flag(s_chg_ovl, LV_OBJ_FLAG_HIDDEN);
+    }
+    if (s_sleep_ovl && !lv_obj_has_flag(s_sleep_ovl, LV_OBJ_FLAG_HIDDEN)) {
+        lv_obj_add_flag(s_sleep_ovl, LV_OBJ_FLAG_HIDDEN);
     }
     if (s_screen_dimmed) {
         s_screen_dimmed = false;

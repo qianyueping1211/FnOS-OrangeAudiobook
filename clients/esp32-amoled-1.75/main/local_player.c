@@ -223,7 +223,28 @@ static void net_reader_task(void *arg) {
         }
     }
 
-    if (!seeked) {
+    // If Range-jump landed mid-frame on MP3, scan to first valid 0xFF 0xE0 sync word so decoder never stalls
+    if (seeked && rb->dec_type == ESP_AUDIO_SIMPLE_DEC_TYPE_MP3) {
+        size_t sbuf = 0;
+        while (sbuf < 4096 && !s_stop_req) {
+            int r = esp_http_client_read(cli, (char *)(tmp + sbuf), 4096 - sbuf);
+            if (r > 0) sbuf += (size_t)r;
+            else break;
+        }
+        size_t sync_off = 0;
+        for (size_t i = 0; i + 3 < sbuf; i++) {
+            if (tmp[i] == 0xFF && (tmp[i + 1] & 0xE0) == 0xE0 &&
+                ((tmp[i + 1] & 0x18) != 0x08) && ((tmp[i + 1] & 0x06) != 0x00) &&
+                ((tmp[i + 2] & 0xF0) != 0xF0) && ((tmp[i + 2] & 0x0C) != 0x0C)) {
+                sync_off = i;
+                break;
+            }
+        }
+        if (sbuf > sync_off) {
+            rb_write(rb, tmp + sync_off, sbuf - sync_off);
+        }
+        bytes_pos += (int64_t)sbuf;
+    } else if (!seeked) {
         rb_write(rb, tmp, probed);
     }
     __sync_synchronize();
@@ -332,6 +353,7 @@ static void player_task(void *arg) {
     bool natural_eof = false;
     size_t buffered = 0;
     size_t rd_off = 0;
+    int zero_decode_streak = 0;
 
     while (!s_stop_req) {
         if (s_paused) {
@@ -364,7 +386,7 @@ static void player_task(void *arg) {
             .len = (uint32_t)avail,
             .eos = ring_eof,
             .consumed = 0,
-            .frame_recover = ESP_AUDIO_SIMPLE_DEC_RECOVERY_NONE,
+            .frame_recover = ESP_AUDIO_SIMPLE_DEC_RECOVERY_PLC,
         };
         esp_audio_simple_dec_out_t out = {
             .buffer = outbuf,
@@ -401,9 +423,12 @@ static void player_task(void *arg) {
                 natural_eof = true;
                 break;
             }
-            if (avail >= STREAM_INBUF_SIZE) {
-                rd_off = 0;
-                buffered = 0;
+            // Skip stalled/corrupt bytes instead of spinning silently forever
+            if (avail >= 4096) {
+                rd_off += 128;
+                if (rd_off >= buffered) { rd_off = 0; buffered = 0; }
+            } else {
+                vTaskDelay(pdMS_TO_TICKS(10));
             }
         } else if (ring_eof && out.decoded_size == 0) {
             natural_eof = true;
@@ -411,6 +436,7 @@ static void player_task(void *arg) {
         }
 
         if (out.decoded_size > 0 && s_spk) {
+            zero_decode_streak = 0;
             if (!codec_opened || s_need_reopen) {
                 esp_audio_simple_dec_info_t info = {0};
                 if (esp_audio_simple_dec_get_info(dec, &info) == ESP_AUDIO_ERR_OK && info.sample_rate > 0) {
@@ -454,6 +480,10 @@ static void player_task(void *arg) {
             }
             s_pos_sec = base_pos_sec + (int)(total_samples / cur_hz);
         } else {
+            if (!codec_opened && ++zero_decode_streak > 400) {
+                ESP_LOGW(TAG, "No decoded PCM after 400 iterations, aborting silent stream");
+                break;
+            }
             vTaskDelay(pdMS_TO_TICKS(1));
         }
     }
