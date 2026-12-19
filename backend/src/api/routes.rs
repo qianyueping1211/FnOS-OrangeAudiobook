@@ -120,6 +120,7 @@ use crate::api::handlers::{
     sign_plugin_route,
     stream_chapter,
     test_notification_webhook,
+    test_plugin_source,
     test_webdav_connection,
     uninstall_plugin,
     update_application_time_zone,
@@ -339,6 +340,7 @@ pub fn build_api_routes(state: AppState) -> Router {
             "/api/v1/plugins/:id/config",
             get(get_plugin_config).put(update_plugin_config),
         )
+        .route("/api/v1/plugins/:id/test-source", post(test_plugin_source))
         .route(
             "/api/v1/plugins/:id/capabilities/:capabilityId/invoke",
             post(invoke_plugin_capability),
@@ -463,6 +465,7 @@ pub fn build_api_routes(state: AppState) -> Router {
             "/api/plugins/:id/config",
             get(get_plugin_config).put(update_plugin_config),
         )
+        .route("/api/plugins/:id/test-source", post(test_plugin_source))
         .route(
             "/api/plugins/:id/capabilities/:capabilityId/invoke",
             post(invoke_plugin_capability),

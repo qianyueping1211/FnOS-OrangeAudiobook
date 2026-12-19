@@ -1,10 +1,22 @@
 import { apiErrorMessage } from '../../core/api/errors';
 import React, { useState, useEffect, useCallback } from 'react';
 import apiClient from '../../core/api/client';
-import { X, Save, Loader2 } from 'lucide-react';
+import { X, Save, Loader2, Activity, CheckCircle2, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 
 const SECRET_UNCHANGED_PLACEHOLDER = '__TING_READER_SECRET_UNCHANGED__';
+
+interface SourceCheckStep {
+  name: string;
+  ok: boolean;
+  elapsed_ms: number;
+  detail: string;
+}
+
+interface SourceTestResult {
+  ok: boolean;
+  checks: SourceCheckStep[];
+}
 
 interface Props {
   pluginId: string;
@@ -118,7 +130,12 @@ const PluginConfigDialog: React.FC<Props> = ({ pluginId, pluginName, configSchem
   const [config, setConfig] = useState<Record<string, unknown>>({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<SourceTestResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  const supportsSourceTest =
+    configSchema['x-supports-source-test'] === true || pluginId.includes('book-source');
 
   const fetchConfig = useCallback(async () => {
     try {
@@ -149,6 +166,24 @@ const PluginConfigDialog: React.FC<Props> = ({ pluginId, pluginName, configSchem
       setError(msg);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleTestSource = async () => {
+    try {
+      setTesting(true);
+      setError(null);
+      setTestResult(null);
+      const res = await apiClient.post<SourceTestResult>(`/api/v1/plugins/${pluginId}/test-source`, {
+        config,
+      });
+      setTestResult(res.data);
+      onSaved();
+    } catch (err: unknown) {
+      const msg = apiErrorMessage(err, '检测失败');
+      setError(msg);
+    } finally {
+      setTesting(false);
     }
   };
 
@@ -280,6 +315,37 @@ const PluginConfigDialog: React.FC<Props> = ({ pluginId, pluginName, configSchem
             Object.entries(properties).map(([key, prop]) => renderField(key, prop))
           )}
 
+          {testResult && (
+            <div className="mt-4 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 space-y-2">
+              <div className="flex items-center justify-between text-xs font-semibold">
+                <span className={testResult.ok ? 'text-emerald-600 dark:text-emerald-400' : 'text-red-600 dark:text-red-400'}>
+                  {testResult.ok ? '全部接口检测通过' : '部分接口检测失败'}
+                </span>
+                <span className="text-slate-400">当前配置已自动保存并生效</span>
+              </div>
+              <div className="space-y-1.5">
+                {testResult.checks.map((item, idx) => (
+                  <div key={idx} className="flex items-start gap-2 text-xs">
+                    {item.ok ? (
+                      <CheckCircle2 size={15} className="text-emerald-500 shrink-0 mt-0.5" />
+                    ) : (
+                      <XCircle size={15} className="text-red-500 shrink-0 mt-0.5" />
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-medium text-slate-700 dark:text-slate-200">{item.name}</span>
+                        <span className="text-[11px] text-slate-400 tabular-nums">{item.elapsed_ms} ms</span>
+                      </div>
+                      <p className={`break-all ${item.ok ? 'text-slate-500 dark:text-slate-400' : 'text-red-600 dark:text-red-400'}`}>
+                        {item.detail}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {error && (
             <div className="mt-3 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 border border-red-200 dark:border-red-900/30 text-sm text-red-600 dark:text-red-400">
               {error}
@@ -289,6 +355,20 @@ const PluginConfigDialog: React.FC<Props> = ({ pluginId, pluginName, configSchem
 
         {/* Footer */}
         <div className="flex justify-end gap-3 px-6 py-4 border-t border-slate-100 dark:border-slate-800">
+          {supportsSourceTest && (
+            <button
+              onClick={handleTestSource}
+              disabled={testing || saving}
+              className="mr-auto px-4 py-2 text-sm font-medium text-primary-600 dark:text-primary-400 bg-primary-50 dark:bg-primary-900/20 hover:bg-primary-100 dark:hover:bg-primary-900/30 rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50"
+            >
+              {testing ? (
+                <Loader2 size={16} className="animate-spin" />
+              ) : (
+                <Activity size={16} />
+              )}
+              {testing ? '检测中…' : '一键检测'}
+            </button>
+          )}
           <button
             onClick={onClose}
             className="px-4 py-2 text-sm font-medium text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors"
@@ -297,7 +377,7 @@ const PluginConfigDialog: React.FC<Props> = ({ pluginId, pluginName, configSchem
           </button>
           <button
             onClick={handleSave}
-            disabled={saving}
+            disabled={saving || testing}
             className="px-4 py-2 text-sm font-medium text-white bg-primary-600 hover:bg-primary-700 rounded-lg transition-colors flex items-center gap-2 disabled:opacity-50"
           >
             {saving ? (

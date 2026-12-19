@@ -13,6 +13,42 @@ const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/6
 const MAX_PAGE_SIZE = 100;
 const REQUEST_TIMEOUT_MS = 20000;
 
+const DEFAULT_URLS = {
+  search_url:
+    "https://search.ximalaya.com/front/v1?core=album&kw={query}&page={page}&rows={page_size}&spellchecker=true&condition=relation&device=android&version=9.0.75&paidFilter=true",
+  album_info_url:
+    "https://www.ximalaya.com/revision/album/v1/simple?albumId={album_id}",
+  track_list_url:
+    "https://mobile.ximalaya.com/mobile/v1/album/track?albumId={album_id}&pageId={page}&pageSize={page_size}&isAsc=true&device=android",
+  track_list_fallback_url:
+    "https://mobile.ximalaya.com/mobile/others/ca/album/track/{album_id}/true/{page}/{page_size}",
+  audio_url: "https://m.ximalaya.com/tracks/{chapter_id}.json",
+  audio_fallback_url:
+    "https://www.ximalaya.com/mobile-playpage/track/v3/baseInfo/{ts}?device=web&trackId={chapter_id}&trackQualityLevel=1",
+};
+
+function readConfigTemplate(key) {
+  try {
+    const raw =
+      typeof globalThis !== "undefined" &&
+      globalThis.Ting &&
+      typeof globalThis.Ting.getConfig === "function"
+        ? globalThis.Ting.getConfig(key)
+        : null;
+    const val = trimmed(raw);
+    if (val) return val;
+  } catch (_) {}
+  return DEFAULT_URLS[key] || "";
+}
+
+function buildConfiguredUrl(key, vars) {
+  let tpl = readConfigTemplate(key);
+  for (const [k, v] of Object.entries(vars)) {
+    tpl = tpl.replaceAll(`{${k}}`, String(v));
+  }
+  return tpl;
+}
+
 async function getJson(url) {
   let timer = null;
   try {
@@ -136,8 +172,7 @@ function chapterFromTrack(track, index) {
 async function fetchTrackPage(albumId, page, pageSize) {
   const size = Math.min(Math.max(1, pageSize), MAX_PAGE_SIZE);
   const main = await getJson(
-    `https://mobile.ximalaya.com/mobile/v1/album/track?albumId=${albumId}` +
-      `&pageId=${page}&pageSize=${size}&isAsc=true&device=android`,
+    buildConfiguredUrl("track_list_url", { album_id: albumId, page, page_size: size }),
   );
   const mainData = (main && main.data) || {};
   const mainList = Array.isArray(mainData.list) ? mainData.list : [];
@@ -150,7 +185,7 @@ async function fetchTrackPage(albumId, page, pageSize) {
   }
 
   const backup = await getJson(
-    `https://mobile.ximalaya.com/mobile/others/ca/album/track/${albumId}/true/${page}/${size}`,
+    buildConfiguredUrl("track_list_fallback_url", { album_id: albumId, page, page_size: size }),
   );
   const backupList =
     backup && backup.tracks && Array.isArray(backup.tracks.list) ? backup.tracks.list : [];
@@ -169,7 +204,7 @@ async function fetchTrackPage(albumId, page, pageSize) {
 }
 
 async function fetchAlbumInfo(albumId) {
-  const json = await getJson(`${WEB}/revision/album/v1/simple?albumId=${albumId}`);
+  const json = await getJson(buildConfiguredUrl("album_info_url", { album_id: albumId }));
   const info = (json && json.data && json.data.albumPageMainInfo) || {};
   return {
     title: trimmed(info.albumTitle),
@@ -187,9 +222,11 @@ export async function search(request) {
   const rows = Math.min(Math.max(1, Number(request.page_size) || 20), 100);
 
   const json = await getJson(
-    `https://search.ximalaya.com/front/v1?core=album&kw=${encodeURIComponent(title)}` +
-      `&page=${page}&rows=${rows}&spellchecker=true&condition=relation` +
-      `&device=android&version=9.0.75&paidFilter=true`,
+    buildConfiguredUrl("search_url", {
+      query: encodeURIComponent(title),
+      page,
+      page_size: rows,
+    }),
   );
   const body = (json && json.response) || {};
   const docs = Array.isArray(body.docs) ? body.docs : [];
@@ -290,30 +327,40 @@ function normalizeHttpsUrl(url) {
 export async function resolve_audio(input) {
   const chapterId = trimmed(input && input.chapter_id).replace(/^xm:/, "");
   if (!chapterId) throw new Error("没有拿到要播放的章节 ID");
+  const ts = Date.now();
 
-  // 优先走移动端公开单集接口（直接返回 HTTPS 免费音频地址，不依赖易报 1001 的 v3/baseInfo）
+  // 优先走可配置的音频直链主接口（默认 m.ximalaya.com 单集公开接口）
   try {
-    const mobile = await getJson(`https://m.ximalaya.com/tracks/${chapterId}.json`);
-    const directUrl = normalizeHttpsUrl(
-      (mobile && (mobile.play_path_64 || mobile.play_path || mobile.play_path_32)) || "",
-    );
-    if (directUrl.startsWith("http")) {
-      return success({
-        type: "proxy",
-        url: directUrl,
-        headers: { Referer: "https://m.ximalaya.com/", "User-Agent": UA },
-        expires_at: null,
-        seekable: true,
-        mime: mimeFromAudioUrl(directUrl),
-      });
+    const primaryUrl = buildConfiguredUrl("audio_url", { chapter_id: chapterId, ts });
+    if (primaryUrl) {
+      const mobile = await getJson(primaryUrl);
+      const directUrl = normalizeHttpsUrl(
+        (mobile &&
+          (mobile.play_path_64 ||
+            mobile.play_path ||
+            mobile.play_path_32 ||
+            mobile.url ||
+            mobile.src ||
+            (mobile.data && (mobile.data.src || mobile.data.play_path_64 || mobile.data.url)))) ||
+          "",
+      );
+      if (directUrl.startsWith("http")) {
+        return success({
+          type: "proxy",
+          url: directUrl,
+          headers: { Referer: "https://m.ximalaya.com/", "User-Agent": UA },
+          expires_at: null,
+          seekable: true,
+          mime: mimeFromAudioUrl(directUrl),
+        });
+      }
     }
   } catch (_) {
-    // 移动端单集接口失败时回退到旧版加密播放接口
+    // 主接口失败时回退到备用接口
   }
 
   const json = await getJson(
-    `${WEB}/mobile-playpage/track/v3/baseInfo/${Date.now()}` +
-      `?device=web&trackId=${chapterId}&trackQualityLevel=1`,
+    buildConfiguredUrl("audio_fallback_url", { chapter_id: chapterId, ts }),
   );
   const track = (json && json.trackInfo) || {};
   const list = Array.isArray(track.playUrlList) ? track.playUrlList : [];

@@ -17,8 +17,8 @@ pub use installation::{
     StorePluginsQuery, clear_plugin_cache, get_store_plugins, install_plugin, install_store_plugin,
 };
 pub use management::{
-    get_plugin_config, get_plugin_detail, list_plugins, reload_plugin, uninstall_plugin,
-    update_plugin_config,
+    get_plugin_config, get_plugin_detail, list_plugins, reload_plugin, test_plugin_source,
+    uninstall_plugin, update_plugin_config,
 };
 pub use routes::{call_plugin_route, call_public_plugin_route, sign_plugin_route};
 pub use scraper::{add_source_book, get_scraper_sources, scraper_search};
