@@ -43,6 +43,7 @@ data class SettingsState(
     val viewMode: String = "grid",
     val homeLayout: HomeLayout = HomeLayout(),
     val sourceLibraryIds: Set<String> = emptySet(),
+    val sourceLibrariesLoaded: Boolean = false,
     val saveError: String? = null
 ) {
     val coverRatio: Float get() = if (coverShape == "rect") 0.75f else 1f
@@ -91,7 +92,7 @@ object SettingsStore {
     suspend fun loadSourceLibraries() {
         val libs = APIClient.fetch<List<LibraryInfo>>("/api/libraries") ?: return
         val ids = libs.filter { it.libraryType == "source" }.map { it.id }.toSet()
-        _state.update { it.copy(sourceLibraryIds = ids) }
+        _state.update { it.copy(sourceLibraryIds = ids, sourceLibrariesLoaded = true) }
     }
 
     private fun applyJson(o: JSONObject) {

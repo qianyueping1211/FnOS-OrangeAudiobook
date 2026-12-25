@@ -13,8 +13,8 @@ android {
         applicationId = "com.orange.audiobook"
         minSdk = 21
         targetSdk = 35
-        versionCode = 7
-        versionName = "1.0.6"
+        versionCode = 8
+        versionName = "1.0.7"
 
         val runNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
         buildConfigField("int", "BUILD_NUMBER", runNumber.toString())

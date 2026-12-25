@@ -81,7 +81,6 @@ object PlayerManager {
     private var preloadJob: Job? = null
     private var preloadedChapterId: String? = null
     private var tickJob: Job? = null
-    private var pendingSeekSec: Double? = null
     private var lastSyncMs: Long = 0L
 
     fun init(context: Context) {
@@ -114,7 +113,7 @@ object PlayerManager {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 val wasPlaying = _state.value.isPlaying
                 _state.update { it.copy(isPlaying = isPlaying) }
-                if (wasPlaying && !isPlaying) {
+                if (wasPlaying && !isPlaying && p.playbackState != Player.STATE_BUFFERING) {
                     report(position = _state.value.currentTime, start = null)
                 }
             }
@@ -131,10 +130,6 @@ object PlayerManager {
                                 isBuffering = false,
                                 duration = durSec ?: cur.duration
                             )
-                        }
-                        pendingSeekSec?.let { target ->
-                            pendingSeekSec = null
-                            p.seekTo((target * 1000.0).toLong())
                         }
                     }
                     Player.STATE_ENDED -> {
@@ -196,7 +191,7 @@ object PlayerManager {
                     val dur = p.duration.takeIf { it > 0 }?.div(1000.0) ?: cur.duration
                     _state.update {
                         it.copy(
-                            currentTime = if (pendingSeekSec == null) pos else it.currentTime,
+                            currentTime = pos,
                             bufferedTime = buf,
                             duration = dur
                         )
@@ -294,7 +289,7 @@ object PlayerManager {
         preloadJob?.cancel()
         preloadedChapterId = null
         loadJob = scope.launch {
-            if (SettingsStore.state.value.sourceLibraryIds.isEmpty()) {
+            if (!SettingsStore.state.value.sourceLibrariesLoaded) {
                 SettingsStore.loadSourceLibraries()
             }
             if (SettingsStore.state.value.isOnline(book.libraryType, book.libraryId)) {
@@ -322,11 +317,11 @@ object PlayerManager {
                 .setMediaMetadata(metadata)
                 .build()
 
-            pendingSeekSec = if (start > 1.0) start else null
+            val startMs = if (start > 1.0) (start * 1000.0).toLong() else 0L
             ensureController { p ->
                 p.volume = 1.0f
                 p.setPlaybackSpeed(_state.value.rate)
-                p.setMediaItem(mediaItem)
+                p.setMediaItem(mediaItem, startMs)
                 p.prepare()
                 p.play()
                 report(position = start, start = start)

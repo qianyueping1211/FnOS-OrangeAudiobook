@@ -1,5 +1,12 @@
 # Android 客户端更新日志
 
+## [1.0.7]
+
+- 修复续播时先从 0 秒开播、出声后再二次 `seekTo` 导致播放几秒突然断音的问题，改为在 `setMediaItem` 时直接传入起始位置。
+- 优化 NAS 音频流播放稳定性：为 ExoPlayer 配置独立连接池的 `OkHttpClient`（仅共享网关 Cookie）、提升预缓冲窗口（`DefaultLoadControl`）并启用 CBR/VBR 寻址支持（`DefaultExtractorsFactory`），减少网络或磁盘抖动引发的短暂静音缓冲。
+- 将音频属性内容类型调整为 `AUDIO_CONTENT_TYPE_MUSIC`，避免手机收到短暂提示音时触发音频焦点直接静音暂停几秒再恢复。
+- 优化缓冲期间避免重复上报进度，并避免无在线书源库时每次切章重复请求 `/api/libraries`。
+
 ## [1.0.6]
 
 - 修复在线书籍播放前可能漏调 `prepare=true` 预缓冲的问题，并将流媒体读取超时提升至 90 秒。
